@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.175';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.176';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -5080,7 +5080,7 @@
             for (const id of cb) { const k = slotsOf(IT()[id]).find(x => !used.has(x)); const h2 = k && gearPut(h, k, id); if (!h2) { okc = false; break; } h = h2; used.add(k); pcs.push({ id, k, loc: loc[id] }); }
             if (!okc) continue; const sc = score(h); if (!best || sc > best.sc) best = { n: T.n, sc, gain: sc - 1, lock: sc === -1, txt: T.txt, pcs, worn: pcs.every(x => p.equip[x.k] === x.id) }; }
           if (best) tiers.push(best); }
-        const ok = tiers.filter(t => !t.lock), top = ok.sort((x, y) => y.gain - x.gain || x.n - y.n)[0] || null;
+        const ok = tiers.filter(t => !t.lock), top = ok.sort((x, y) => Math.abs(y.gain - x.gain) > 1e-9 ? y.gain - x.gain : y.n - x.n)[0] || null;   // v1.48.176: คะแนนเท่ากัน (ใส่ครบอยู่แล้ว gain=0 ทุกขั้น) → เอาขั้นที่ชิ้นมากสุด ไม่ใช่ 2 ชิ้น
         rows.push({ set, name: f.si.name, tiers: tiers.slice().sort((x, y) => x.n - y.n), best: top, bonus: f.si.tiers || [] }); }
       rows.sort((x, y) => (y.best ? y.best.gain : -9) - (x.best ? x.best.gain : -9));
       S.setRank = { sig, rows, t: Date.now() };
