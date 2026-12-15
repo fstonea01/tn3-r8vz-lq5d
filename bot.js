@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.176';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.177';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1739,6 +1739,7 @@
       // v1.48.169: ซื้อครบเซ็ต → ชิ้นที่พลาด (โดนตัดหน้า/ราคาขยับ) อ่านตลาดใหม่แล้วลองซ้ำอีก 2 ครั้ง (ครั้งที่ 2 ยอมแพงขึ้นได้ถึง +25% จากที่เห็นตอนกด) · ไม่มีคนขาย/เงินไม่พอ/ออฟไลน์ = ไม่ลองซ้ำ
       if (!r.ok && setBuyOn() && (S.setBuy.pcs || []).some(x => x.id === o.id) && !/ไม่มีคนวางขาย|เงินไม่พอ|ใช้ได้ตอนออนไลน์|เปิดตลาดไม่ได้|เงินหักแล้ว/.test(r.msg || '')) {
         for (let k = 1; k <= 2 && !r.ok; k++) { log('🛒 ' + itName(o.id) + ' ซื้อไม่ได้ (' + r.msg + ') → ลองใหม่ครั้งที่ ' + k + '/2 (อ่านราคาตลาดใหม่' + (k === 2 ? ' · ยอมแพงขึ้นได้ถึง +25%' : '') + ')'); await sleep(k === 1 ? 4000 : 8000); r = await mktBuyOne(g, o.id, o.seen > 0 ? o.seen * (k === 2 ? 1.25 : 1.1) : 0, 'ซื้อครบเซ็ต ลองใหม่'); } }
+      (S.buyRes = S.buyRes || {})[o.id] = r.ok ? { t: Date.now(), ok: true, price: r.price } : { t: Date.now(), ok: false, msg: r.msg };   // v1.48.177: จดผลไว้โชว์ที่กล่องแนะนำจากตลาด
       if (r.ok) { n++; bought.push(r); } else log('🛒 ไม่ได้ซื้อ ' + itName(o.id) + ': ' + r.msg);
       if (q.length > 1 && o !== q[q.length - 1]) await sleep(3000); }   // v1.48.174: เว้น 3 วิระหว่างชิ้น (ซื้อรัวๆ 3 ชิ้นติดกันโดนจำกัดความถี่ ชิ้นที่ 3 ซื้อไม่ติด)
     // 2) อัตโนมัติ: แรงขึ้น ≥ mktGain% · ≤ งบต่อชิ้น · ไม่แพงกว่าราคาซื้อขายล่าสุดเกิน 20% · เหลือเงินสด ≥ mktKeep · รวมวันนี้ ≤ mktDay · ช่องละชิ้น · รอบละ ≤ 3
@@ -1749,7 +1750,7 @@
         await fetchSales(['item:' + x.id]); const R0 = recentOf('item:' + x.id), med = (R0 && R0.v) || (PC['item:' + x.id] || {}).med || 0, B = +cfg.mktBudget || 0, gold = +readState().gold || 0, rec = mktDayRec();
         let cap = Math.min(B > 0 ? B : Infinity, med > 0 ? med * 1.2 : Infinity, gold - (+cfg.mktKeep || 0), (+cfg.mktDay || 0) - rec.v);
         if (!(cap > 0)) continue; if (!isFinite(cap)) cap = 0;
-        const r = await mktBuyOne(g, x.id, cap, 'อัตโนมัติ +' + (x.gain * 100).toFixed(1) + '%'); if (r.ok) { n++; left--; taken[sk] = 1; bought.push(r); } }
+        const r = await mktBuyOne(g, x.id, cap, 'อัตโนมัติ +' + (x.gain * 100).toFixed(1) + '%'); if (r.ok) { (S.buyRes = S.buyRes || {})[x.id] = { t: Date.now(), ok: true, price: r.price, auto: 1 }; n++; left--; taken[sk] = 1; bought.push(r); } }
       }
     try { await closeAll(); } catch (e) { }
     // 3) ใส่ทันที: ของที่ซื้อแล้วแรงขึ้นจริง (ระบบใส่ของเดิม · ถ้าปิดอยู่ ใส่ชิ้นที่ซื้อตรงๆ)
@@ -1757,6 +1758,7 @@
     else if (bought.length) { let k = 0; if (cfg.gearAuto) { try { k = await autoEquip(g, true); } catch (e) { } }
       if (!k) for (const b of bought) { try { G.use(g, b.u); await sleep(200); } catch (e) { } }
       S.mkt = S.mkt ? Object.assign({}, S.mkt, { t: 0 }) : null; }   // ค้นใหม่รอบหน้า (ของที่ใส่เปลี่ยนแล้ว)
+    try { const pe = Object.values(((GM() || {}).player || {}).equip || {}); for (const id in (S.buyRes || {})) { const R = S.buyRes[id]; if (R && R.ok && Date.now() - R.t < 600000) R.worn = pe.includes(id); } } catch (e) { }
     return n; };
   // ขายวัสดุทั้งหมดแบบส่งตรง: รายการ + ตัวกรองเดียวกับปุ่ม "ขายวัสดุทั้งหมด" ของร้าน (js/sq shop: canSellMat · ไม่ใช่ของเก็บ/ขายด้วยมือ (การ์ด หินออปชัน เมล็ด) ·
   // รูน/ของล็อกเกมตัดเองใน canSellMat · ช่องผูกตัวตัดใน canSellCell) แล้วเรียก NC.QUIBag.sellGoods ตัวเดียวกับที่ปุ่มเรียก
@@ -4486,6 +4488,12 @@
     return '<div style="margin:2px 0 6px 24px;padding:5px 7px;border-radius:8px;background:#151a33">' + ms.map(m => '<div style="display:flex;align-items:center;gap:6px;font-size:15px;margin:3px 0"><div style="flex:1;min-width:0">' + m.name + ' <span style="color:' + (m.ok ? C.dim : '#ff8f8f') + ';font-size:14px">Lv ' + m.lo + '–' + m.hi + (m.ok ? '' : ' (สูงกว่าเรา)') + (m.mine ? ' · เหมืองขุดแร่' + (m.mineLv ? ' (ขุดแร่ Lv' + m.mineLv + ')' : '') : '') + '</span><br><span style="color:' + C.dim + ';font-size:14px">' + m.mobs.slice(0, 2).join(', ') + ' · ดรอป ' + (m.pct < 0.1 ? m.pct.toFixed(3) : m.pct.toFixed(2)) + '%</span></div>' +
       (m.mine ? '<span style="font-size:13px;color:' + C.dim + ';white-space:nowrap">ไปเอง</span>' : '<span data-a="farmhere" data-m="' + m.mid + '" data-it="' + id + '" data-p="' + m.pct + '" style="cursor:pointer;padding:2px 8px;border-radius:6px;background:' + (m.ok ? '#2f7a52' : '#5a3a3a') + ';font-size:15px;white-space:nowrap">🗺️ ไปฟาร์ม</span>') + '</div>').join('') + '</div>'; };
   const ib = (a, attr, ic, tip, on) => '<span data-a="' + a + '" ' + attr + ' title="' + tip + '" style="cursor:pointer;width:26px;height:22px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:' + (on ? '#4a3f9e' : '#2c3354') + ';' + (on ? 'box-shadow:0 0 0 1px #9d8cff;' : '') + 'font-size:15px;flex:none">' + ic + '</span>';
+  // v1.48.177: สรุปผลซื้อ/ใส่ล่าสุดไว้บนสุดของกล่อง (อยู่ 10 นาที · ไม่หายตามรายการแนะนำที่คำนวณใหม่) + ชิ้นที่รอซื้อ
+  const buyBanner = () => { const now = Date.now(), out = [];
+    for (const o of (S.buyQ || [])) out.push('<div style="color:#ffd873">⏳ รอซื้อ ' + itName(o.id) + ' · ' + (S.running ? 'ซื้อตอนกลับค่ายรอบหน้า' : 'ซื้อเมื่อกลับค่าย') + '</div>');
+    const rs = Object.entries(S.buyRes || {}).filter(([, R]) => R && now - R.t < 600000).sort((a, b) => b[1].t - a[1].t).slice(0, 4);
+    for (const [id, R] of rs) out.push(R.ok ? '<div style="color:#5ed39a">✅ ซื้อสำเร็จ ' + itName(id) + ' ' + (+R.price || 0).toLocaleString() + (R.worn ? ' · ใส่แล้ว' : ' · อยู่ในกระเป๋า (ยังไม่ได้ใส่)') + '</div>' : '<div style="color:#ff8f8f">❌ ซื้อ ' + itName(id) + ' ไม่ได้: ' + String(R.msg || '').slice(0, 70) + '</div>');
+    return out.length ? '<div style="margin:0 0 6px;padding:6px 8px;border-radius:8px;background:#162a22;border:1px solid #2f6b4f;font-size:14px;line-height:1.5">' + out.join('') + '</div>' : ''; };
   const mkBtns = id => ib('mkbuy', 'data-id="' + id + '"', (S.buyQ || []).some(o => o.id === id) ? '⏳' : S.buyArm && S.buyArm.id === id && Date.now() - S.buyArm.t < 3000 ? '✔' : '🛒', (S.buyQ || []).some(o => o.id === id) ? 'รอซื้อ (กลับค่ายแล้วซื้อ) · กดอีกครั้งเพื่อยกเลิก' : 'ซื้อชิ้นนี้ (กด 2 ครั้ง) · กำลังฟาร์ม = กลับค่ายไปซื้อแล้วใส่ แล้วกลับมาฟาร์มต่อ', S.buyArm && S.buyArm.id === id) + ib('mkview', 'data-k="item:' + id + '"', '🔍', 'เปิดตลาดกลางที่ชิ้นนี้ (อ่านราคาถูกสุดตอนนี้)') + ib('mkdrop', 'data-id="' + id + '"', '🗺️', 'ดูว่าดรอปจากแมพไหน / ไปฟาร์ม', S.dropOpen === id);
   const mktBox = () => {
     // ไม่ค้นตลาดเองจากแผงแล้ว (ค้นเฉพาะตอนกด ↻ ค้นใหม่ · หรือ 🤖 ซื้ออัตโนมัติตอนกลับค่ายถ้าเปิดไว้) · ตรงนี้แค่เช็กว่าชุด/เลเวลเปลี่ยนจากตอนค้นไหม (ไม่ยิงตลาด)
@@ -4501,6 +4509,7 @@
     if (M && B > 0) { const cand = M.priced.map(x => Object.assign({}, x, { v: effV(x) })).filter(x => x.v > 0).sort((x, y) => y.gain / y.v - x.gain / x.v), taken = {}, out = []; let left = B;
       for (const x of cand) { const k = /^acc/.test(x.k) ? 'acc' : x.k; if (taken[k] || x.v > left) continue; taken[k] = 1; left -= x.v; out.push(x); } budget = { list: out, cost: B - left, gain: out.reduce((a, x) => a + x.gain, 0) }; }
     let h = !M ? '<div style="color:' + C.dim + ';font-size:15px">' + (S.mktBusy ? '🔍 กำลังค้นของและถามราคาตลาด…' : 'ยังไม่ได้ค้น · กด "↻ ค้นใหม่" ด้านล่าง') + '</div>' : (S.mktStale ? '<div style="color:#ffd27a;font-size:14px;margin-bottom:4px">⚠ ชุด/เลเวล/แมพเปลี่ยนจากตอนค้น · กด ↻ ค้นใหม่</div>' : '');
+    h = buyBanner() + h;
     if (M) {
       const U = M.unp || [];
       if (M.err) h += '<div style="color:#ffb454;font-size:15px;margin-bottom:4px">⚠ ถามราคาไม่ทัน (เซิร์ฟเวอร์ตอบช้า)' + (M.rows.length || U.length ? ' · ที่เห็นคือผลรอบก่อน' : '') + ' · กด ↻ ค้นใหม่</div>';
