@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.170';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.171';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -4489,6 +4489,7 @@
   const mktBox = () => {
     // ไม่ค้นตลาดเองจากแผงแล้ว (ค้นเฉพาะตอนกด ↻ ค้นใหม่ · หรือ 🤖 ซื้ออัตโนมัติตอนกลับค่ายถ้าเปิดไว้) · ตรงนี้แค่เช็กว่าชุด/เลเวลเปลี่ยนจากตอนค้นไหม (ไม่ยิงตลาด)
     if (!calcFrozen() && !S.mktBusy && !S.gearBusy && S.mkt && S.mkt.sig && Date.now() - (S.mktSigT || 0) > 15000) { S.mktSigT = Date.now(); try { const p0 = GM() && GM().player; S.mktStale = !!(p0 && gearSig(p0) !== S.mkt.sig); } catch (e) { } }
+    if (S.mktStale && !S.busy && !S.mktBusy && !S.gearBusy && !calcFrozen() && Date.now() - (S.mktAutoT || 0) > 60000) { S.mktAutoT = Date.now(); log('🛒 ชุดที่ใส่เปลี่ยนแล้ว → คำนวณแนะนำจากตลาดใหม่ให้เอง (ราคาประเมิน · กด ↻ ค้นใหม่ถ้าอยากอ่านราคาจริง)'); setTimeout(() => { try { mktScan(); } catch (e) { } }, 50); }   // v1.48.171: ใส่ชุดใหม่แล้วตัวเลขไม่ค้างของเก่า (เฉพาะตอนบอทหยุด · ห่างกันอย่างน้อย 60 วิ)
     const M = S.mkt, pct = x => '+' + (x * 100).toFixed(1) + '%', sg = x => (x >= 0 ? '+' : '') + (x * 100).toFixed(1) + '%';
     const nmS = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
     const r1 = x => { const it = IT()[x.id] || {}, cur = p0().equip[x.k];
