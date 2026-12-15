@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.162';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.163';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -5021,26 +5021,67 @@
       if (S.mp.alt) { const L = (cfg.bossAlt || []).slice(), i = L.indexOf(id); if (i >= 0) L.splice(i, 1); else L.push(id); cfg.bossAlt = L; save(); mpDraw(); ui(); return; }   // โหมดแมพสำรอง: กดเพิ่ม/เอาออก (เปิดค้างให้เลือกหลายแมพ)
       cfg.farmMap = id; cfg.farmName = nm; save(); S.autoPick = false; log('ตั้งแมพฟาร์ม = ' + nm); mpClose(); root._last = null; ui(); } };
   // ===== แผงตั้งค่า (⚙): รายชื่อหัวข้อกลางที่เดียว · เมนูซ้ายสร้างจากรายการนี้ · เพิ่มกล่องตั้งค่าใหม่ = เพิ่มหนึ่งแถวที่นี่ =====
+  // v1.48.163: เซ็ตที่สะสม → จัดอันดับว่า "ใส่เซ็ตไหน (กี่ชิ้น) แล้วแรงขึ้นสุด" จากของที่มีอยู่จริง (ที่สวม+กระเป๋า+คลัง) · ใช้สูตรเดียวกับแนะนำจากตลาด (ดาเมจ 75% + ความอึด 25% จาก NC.derive ที่คิดโบนัสเซ็ตให้เอง) เทียบกับชุดที่ใส่อยู่
+  const gearPut = (h, k, id) => { const it = IT()[id], eq = Object.assign({}, h.eq), wu = Object.assign({}, h.wu); if (k === 'shield' && eq.weapon && (IT()[eq.weapon] || {}).twoHanded) return null;
+    eq[k] = id; delete wu[k]; if (['top', 'pants', 'shoes'].includes(k)) eq.robe = null; if (k === 'robe') { eq.top = null; eq.pants = null; eq.shoes = null; } if (k === 'weapon' && it.twoHanded) eq.shield = null; return { eq, wu }; };
+  const setOwned = (p, G) => { const loc = {}; for (const k of GSLOTS) if (p.equip[k]) loc[p.equip[k]] = 'worn'; for (const c of G.bag(p)) if (!loc[c.id]) loc[c.id] = 'bag'; for (const c of G.store(p)) if (!loc[c.id]) loc[c.id] = 'store'; return loc; };
+  const setSig = (p, G) => { const loc = setOwned(p, G), ids = Object.keys(loc).filter(id => setInfo(id)).sort(); return gearSig(p) + '|' + ids.join(','); };
+  const setScan = async () => {
+    const g = GM(), p = g && g.player, G = GR(); if (!p || !G || !NC.derive || !NC.gearStats || S.setBusy) return; S.setBusy = true; ui();
+    try {
+      for (let i = 0; i < 240 && S.gearBusy && Date.now() - S.gearBusy < 120000; i++) await sleep(500);
+      const lv = +p.lv || 1, sig = setSig(p, G), loc = setOwned(p, G), base0 = { eq: Object.assign({}, p.equip), wu: Object.assign({}, p.wu || {}) }, B0 = gearBase(p, base0.eq, base0.wu), b = B0.b; if (!b) return;
+      const score = gScore(p, b, B0.mid, {}), fams = {};
+      for (const id in loc) { const si = setInfo(id), it = IT()[id]; if (!si || !it || !slotsOf(it).length) continue; if (loc[id] !== 'worn' && ((it.lvReq || 1) > lv || !canWear(p, id))) continue; (fams[si.set] = fams[si.set] || { si, ids: [] }).ids.push(id); }
+      const combos = (a, n, st = 0, cur = [], out = []) => { if (cur.length === n) { out.push(cur.slice()); return out; } for (let i = st; i < a.length; i++) { cur.push(a[i]); combos(a, n, i + 1, cur, out); cur.pop(); } return out; };
+      let tY = performance.now(); const rows = [];
+      for (const set in fams) { const f = fams[set], tiers = [];
+        for (const T of f.si.tiers || []) { if (!(T.n >= 2) || T.n > f.ids.length) continue; let best = null;
+          for (const cb of combos(f.ids, T.n).slice(0, 60)) { if (performance.now() - tY > 12) { await sleep(0); tY = performance.now(); }
+            let h = base0; const used = new Set(), pcs = []; let okc = true;
+            for (const id of cb) { const k = slotsOf(IT()[id]).find(x => !used.has(x)); const h2 = k && gearPut(h, k, id); if (!h2) { okc = false; break; } h = h2; used.add(k); pcs.push({ id, k, loc: loc[id] }); }
+            if (!okc) continue; const sc = score(h); if (!best || sc > best.sc) best = { n: T.n, sc, gain: sc - 1, lock: sc === -1, txt: T.txt, pcs, worn: pcs.every(x => p.equip[x.k] === x.id) }; }
+          if (best) tiers.push(best); }
+        const ok = tiers.filter(t => !t.lock), top = ok.sort((x, y) => y.gain - x.gain || x.n - y.n)[0] || null;
+        rows.push({ set, name: f.si.name, tiers: tiers.slice().sort((x, y) => x.n - y.n), best: top, bonus: f.si.tiers || [] }); }
+      rows.sort((x, y) => (y.best ? y.best.gain : -9) - (x.best ? x.best.gain : -9));
+      S.setRank = { sig, rows, t: Date.now() };
+    } catch (e) { log('เซ็ตที่สะสม: คำนวณไม่สำเร็จ ' + (e && e.message)); S.setRank = { sig: '', rows: [], t: Date.now(), err: true }; } finally { S.setBusy = false; try { ui(); } catch (x) { } }
+  };
   const gearBody = () => {   // เนื้อหา ที่สวมอยู่ · เซ็ตที่สะสม · แนะนำจากตลาด · เปลี่ยนล่าสุด (เดิมคือแท็บ ของ)
       const g = GM(), p = g && g.player, G = GR(); if (!p || !G) return '<div style="color:' + C.dim + '">ยังไม่เข้าเกม</div>';
       if (!calcFrozen() && Date.now() - (S.hintT || 0) > 15000) { S.hintT = Date.now(); try { const pl = gearPlan(g, false); S.hint = {}; if (pl && pl.gain >= 0.02) for (const ch of pl.changes) S.hint[ch.k] = ch.id; } catch (e) { S.hint = {}; } }
       const worn = {}; for (const k of GSLOTS) { const c = G.wornIn ? G.wornIn(p, k) : null; worn[k] = c; }
       const fam = {}; const add = (id, where) => { const si = setInfo(id); if (!si) return; const f = fam[si.set] = fam[si.set] || { si, have: {} }; const sl = (IT()[id] || {}).slot; if (!f.have[sl] || where === 'worn') f.have[sl] = where; };
       for (const k of GSLOTS) if (p.equip[k]) add(p.equip[k], 'worn'); for (const c of G.bag(p)) add(c.id, 'bag'); for (const c of G.store(p)) add(c.id, 'store');
+      if (!calcFrozen() && !S.setBusy && Date.now() - (S.setSigT || 0) > 4000) { S.setSigT = Date.now(); try { const sg = setSig(p, G); if (!S.setRank || S.setRank.sig !== sg) setScan(); } catch (e) { } }
+      const SR = S.setRank && !S.setRank.err ? S.setRank : null, rkOf = set => SR && SR.rows.find(r => r.set === set), gp = x => (x >= 0 ? '+' : '') + (x * 100).toFixed(1) + '%';
       const line = myLine(p), tg = (bg, fg, t) => '<span style="font-size:13px;border-radius:6px;padding:1px 6px;font-weight:700;background:' + bg + ';color:' + fg + ';margin-right:3px">' + t + '</span>';
       const slotRow = k => { const id = p.equip[k]; if (!id && !['weapon', 'hat', 'top', 'pants', 'acc1', 'acc2'].includes(k)) return ''; const it = IT()[id] || {}, si = id && setInfo(id), f = si && fam[si.set], cnt = f ? Object.values(f.have).filter(x => x === 'worn').length : 0, old = id && (+p.lv - (it.lvReq || 1) >= 20);
         return '<div style="display:flex;align-items:center;gap:7px;padding:5px 6px;border-radius:8px;background:' + C.box + ';margin:4px 0;font-size:15px"><span style="width:22px;text-align:center">' + SLOT_IC[k] + '</span><div style="min-width:0;flex:1">' +
           (id ? itName(id) + ' <span style="color:' + C.dim + ';font-size:14px">Lv' + (it.lvReq || 1) + ' ' + (worn[k] ? stars(worn[k]) : '') + '</span>' : '<span style="color:' + C.dim + '">ว่าง</span>') +
           ((S.hint || {})[k] || (si && cnt) || old ? '<div style="margin-top:2px">' + ((S.hint || {})[k] ? tg('#1d3b2c', '#5ed39a', '⬆ มีชิ้นดีกว่า: ' + itName(S.hint[k])) : '') + (si ? tg('#3a2f5c', '#c792ff', '🧩 ' + si.name + ' ' + cnt + '/3') : '') + (old ? tg('#3a3220', '#ffd27a', '⚠ Lv ห่างตัวละคร 20+') : '') + '</div>' : '') + '</div></div>'; };
-      const fams = Object.values(fam).filter(f => f.si.line === line || Object.values(f.have).includes('worn')).sort((a, b) => b.si.grade - a.si.grade).slice(0, 4);
+      const fams = Object.values(fam).filter(f => f.si.line === line || Object.values(f.have).includes('worn')).sort((a, b) => { const ra = rkOf(a.si.set), rb = rkOf(b.si.set); return (rb && rb.best ? rb.best.gain : -9) - (ra && ra.best ? ra.best.gain : -9) || b.si.grade - a.si.grade; }).slice(0, 4);
       const famRow = f => { const ps = setPieces(f.si.set).map(id => (IT()[id] || {}).slot), nw = Object.values(f.have).filter(x => x === 'worn').length, on = nw >= 2;
         return '<div style="font-size:15px;margin-top:6px"><b>' + f.si.name + '</b> <span style="color:' + C.dim + ';font-size:14px">' + (LINE_TH[f.si.line] || f.si.line) + ' · ขั้น ' + f.si.grade + '</span><span style="float:right;font-size:14px;color:' + (on ? '#5ed39a' : C.dim) + '">' + (on ? 'ติดโบนัส ✓' : 'ใส่ ' + nw + '/' + ps.length) + '</span></div>' +
+          (() => { const r = rkOf(f.si.set); if (!r || !r.tiers.length) return ''; const star = SR && SR.rows[0] === r && r.best && r.best.gain >= 0.005 ? '⭐ ' : ''; return '<div style="font-size:13.5px;color:' + C.dim + ';margin-top:2px">' + star + 'ถ้าใส่: ' + r.tiers.map(t => t.n + ' ชิ้น <b style="color:' + (t.lock ? '#ff8f8f' : t.gain >= 0.005 ? '#5ed39a' : t.gain <= -0.005 ? '#ff8f8f' : C.dim) + '">' + (t.lock ? '🔒 ใช้สกิลไม่ได้' : t.worn ? 'ใส่อยู่ ✓' : gp(t.gain)) + '</b>').join(' · ') + '</div>'; })() +
           '<div style="height:5px;border-radius:3px;background:#0d1124;overflow:hidden;margin:4px 0 3px"><div style="height:100%;width:' + Math.round(Object.keys(f.have).length / Math.max(1, ps.length) * 100) + '%;background:linear-gradient(90deg,#c792ff99,#c792ff)"></div></div>' +
           ps.map(sl => { const w = f.have[sl]; return '<span style="display:inline-block;font-size:13.5px;border-radius:6px;padding:1px 6px;margin:2px 3px 0 0;background:#232a4d;color:' + (w ? '#5ed39a' : '#ff8f8f') + '">' + (w ? '✓ ' : '✗ ') + (sl === 'acc' ? 'เครื่องประดับ' : SLOT_TH[sl] || sl) + (w === 'store' ? ' (คลัง)' : w === 'bag' ? ' (กระเป๋า)' : '') + '</span>'; }).join('') +
           (f.si.bonus.length ? nt(...f.si.bonus.map(x => x.replace(/^ครบ\s*(\d+)\s*ชิ้น\s*/, '$1 ชิ้น '))) : ''); };
+      const setReco = () => {
+        const bt = '<div style="display:flex;margin:6px 0 2px">' + btnS('setscan', S.setBusy ? 'กำลังคำนวณ…' : '↻ คำนวณเซ็ตใหม่') + '</div>';
+        if (!SR) return '<div style="font-size:14.5px;color:' + C.dim + ';margin:4px 0">' + (S.setBusy ? '🔍 กำลังคำนวณว่าเซ็ตไหนแรงสุด…' : calcFrozen() ? '⏸ ตอนฟาร์มยังไม่คำนวณ (กันเกมกระตุก) · กดปุ่มด้านล่างเพื่อคำนวณเอง' : 'ยังไม่ได้คำนวณ') + '</div>' + bt;
+        const top = SR.rows[0], B = top && top.best; if (!B) return '<div style="font-size:14.5px;color:' + C.dim + ';margin:4px 0">ยังไม่มีเซ็ตที่มีครบ 2 ชิ้นขึ้นไปให้เทียบ</div>' + bt;
+        const lines = top.bonus.map(T => { const on = T.n <= B.n; return '<div style="display:flex;gap:5px;' + (on ? '' : 'opacity:.6') + '"><span style="color:#c792ff;flex:none">•</span><span><b>' + T.n + ' ชิ้น:</b> ' + (T.txt || '-') + (on ? '' : ' <span style="font-size:13px;color:' + C.dim + '">(ยังมีชิ้นไม่ถึง)</span>') + '</span></div>'; }).join('');
+        const wear = B.pcs.map(x => itName(x.id) + (x.loc === 'store' ? ' (ในคลัง)' : x.loc === 'bag' ? ' (ในกระเป๋า)' : '')).join(' · ');
+        const good = B.gain >= 0.005 && !B.worn;
+        return '<div style="margin:6px 0 2px;padding:8px 10px;border-radius:9px;background:' + (good ? '#1f3a2e' : '#1d2a4d') + ';border:1px solid ' + (good ? '#3fbf86' : '#3c5aa8') + ';font-size:14.5px;line-height:1.45">' +
+          (good ? '⭐ <b>แนะนำให้ใส่: ' + top.name + ' (' + B.n + ' ชิ้น)</b> <b style="color:#5ed39a">' + gp(B.gain) + '</b> <span style="color:' + C.dim + ';font-size:13px">เทียบชุดที่ใส่อยู่ · ดาเมจ+ความอึดรวม</span>' : '✓ <b>ชุดที่ใส่อยู่ดีที่สุดแล้ว</b>' + (B.worn ? ' <span style="color:' + C.dim + '">· ' + top.name + ' ' + B.n + ' ชิ้นที่ใส่อยู่</span>' : '')) +
+          (good ? '<div style="margin-top:3px">ใส่: ' + wear + '</div>' : '') + '<div style="margin-top:4px;color:#d9c2ff">โบนัสที่ได้:</div>' + lines + '</div>' + bt; };
       return frozenNote() + 
         iso('ที่สวมอยู่', () => box('👕', 'ที่สวมอยู่', '#4fb3ff', GSLOTS.map(slotRow).join(''))) +
-        iso('เซ็ตที่สะสม', () => box('🧩', 'เซ็ตที่สะสม', '#c792ff', fams.length ? fams.map(famRow).join('') : '<div style="color:' + C.dim + ';font-size:15px">ยังไม่มีชิ้นส่วนเซ็ต · เซ็ตดรอปจากมอน มีเสื้อ/กางเกง/เครื่องประดับ ใส่ครบ 2 ชิ้นขึ้นไปได้โบนัส</div>')) +
+
+      iso('เซ็ตที่สะสม', () => box('🧩', 'เซ็ตที่สะสม', '#c792ff', setReco() + (fams.length ? fams.map(famRow).join('') : '<div style="color:' + C.dim + ';font-size:15px">ยังไม่มีชิ้นส่วนเซ็ต · เซ็ตดรอปจากมอน มีเสื้อ/กางเกง/เครื่องประดับ ใส่ครบ 2 ชิ้นขึ้นไปได้โบนัส</div>'))) +
         iso('แนะนำจากตลาด', mktBox) +
         iso('เปลี่ยนล่าสุด', () => box('🕒', 'เปลี่ยนล่าสุด', '#9aa3d1', '<div style="font-size:14px;line-height:1.7">' + (S.gearLog.length ? S.gearLog.join('<br>') : '<span style="color:' + C.dim + '">ยังไม่มี</span>') + '</div>'));
   };
@@ -5465,6 +5506,7 @@
     if (a === 'rvnow') { S.reviewNow = 1; if (S.running) { log('🔄 กลับค่ายไปคัดกรองของในคลัง (ทุกชิ้น) แล้วกลับมาฟาร์มต่อ'); ui(); return; }
       if (!inCampHud()) { log('🔄 จะคัดกรองของในคลัง (ทุกชิ้น) ตอนเข้าค่ายรอบหน้า (ต้องยืนใกล้ลุงโกโก้)'); ui(); return; }
       if (S.busy) { log('🔄 รอขั้นตอนเดิมเสร็จก่อน แล้วค่อยกดใหม่'); return; } S.busy = true; log('🔄 คัดกรองของในคลัง (ทุกชิ้น) → เดินไปหาลุงโกโก้'); doSell().catch(e => log('คัดกรองคลัง: ผิดพลาด ' + (e && e.message))).finally(() => { S.busy = false; ui(); }); return; }
+    if (a === 'setscan') { S.setRank = null; S.setSigT = 0; setScan(); return; }
     if (a === 'mkt') { S.mkt = S.mkt ? Object.assign({}, S.mkt, { t: 0 }) : null; for (const k in PC) if (k.startsWith('item:')) PC[k].t = 0; mktScan(); return; }
     if (a === 'mkbuy') { const id = ab.dataset.id; S.buyQ = S.buyQ || [];
       const qi = S.buyQ.findIndex(o => o.id === id); if (qi >= 0) { S.buyQ.splice(qi, 1); log('🛒 ยกเลิกรอซื้อ ' + itName(id)); ui(); return; }
