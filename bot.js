@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.168';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.169';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1735,7 +1735,11 @@
     const G = GR(), p = g && g.player; if (!G || !p || !(NC.CMarket && NC.CMarket.view)) return 0; let n = 0; const bought = [];
     // 1) ที่กดสั่งเอง (ไม่ติดงบอัตโนมัติ แต่ไม่ซื้อถ้าราคาขึ้นเกิน 10% จากที่เห็นตอนกด)
     const q = (S.buyQ || []).splice(0);
-    for (const o of q) { const r = await mktBuyOne(g, o.id, o.seen > 0 ? o.seen * 1.1 : 0, 'กดสั่งเอง'); if (r.ok) { n++; bought.push(r); } else log('🛒 ไม่ได้ซื้อ ' + itName(o.id) + ': ' + r.msg); }
+    for (const o of q) { let r = await mktBuyOne(g, o.id, o.seen > 0 ? o.seen * 1.1 : 0, 'กดสั่งเอง');
+      // v1.48.169: ซื้อครบเซ็ต → ชิ้นที่พลาด (โดนตัดหน้า/ราคาขยับ) อ่านตลาดใหม่แล้วลองซ้ำอีก 2 ครั้ง (ครั้งที่ 2 ยอมแพงขึ้นได้ถึง +25% จากที่เห็นตอนกด) · ไม่มีคนขาย/เงินไม่พอ/ออฟไลน์ = ไม่ลองซ้ำ
+      if (!r.ok && setBuyOn() && (S.setBuy.pcs || []).some(x => x.id === o.id) && !/ไม่มีคนวางขาย|เงินไม่พอ|ใช้ได้ตอนออนไลน์|เปิดตลาดไม่ได้|เงินหักแล้ว/.test(r.msg || '')) {
+        for (let k = 1; k <= 2 && !r.ok; k++) { log('🛒 ' + itName(o.id) + ' ซื้อไม่ได้ (' + r.msg + ') → ลองใหม่ครั้งที่ ' + k + '/2 (อ่านราคาตลาดใหม่' + (k === 2 ? ' · ยอมแพงขึ้นได้ถึง +25%' : '') + ')'); await sleep(1200); r = await mktBuyOne(g, o.id, o.seen > 0 ? o.seen * (k === 2 ? 1.25 : 1.1) : 0, 'ซื้อครบเซ็ต ลองใหม่'); } }
+      if (r.ok) { n++; bought.push(r); } else log('🛒 ไม่ได้ซื้อ ' + itName(o.id) + ': ' + r.msg); }
     // 2) อัตโนมัติ: แรงขึ้น ≥ mktGain% · ≤ งบต่อชิ้น · ไม่แพงกว่าราคาซื้อขายล่าสุดเกิน 20% · เหลือเงินสด ≥ mktKeep · รวมวันนี้ ≤ mktDay · ช่องละชิ้น · รอบละ ≤ 3
     if (cfg.mktAuto) { if (!S.mkt || Date.now() - S.mkt.t > 600000) { try { await mktScan(); } catch (e) { } }
       const M = S.mkt, taken = {}; let left = 3;
