@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.164';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.165';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -4386,7 +4386,7 @@
   // ---------- แนะนำอุปกรณ์จากตลาดกลาง (แนะนำอย่างเดียว ไม่ซื้อ) ----------
   // ลองใส่ทุกชิ้นที่ใส่ได้แทนชิ้นเดิม (ค่าพื้นฐาน ไม่รวมออปชันสุ่ม) + ลองทั้งเซ็ตสายตัวเอง → ถามราคาตลาด → เลือกที่แรงขึ้นที่สุดต่อช่อง / ตามงบ
   const gearSig = p => JSON.stringify(p.equip || {}) + '|' + (p.lv | 0) + '|' + (gearMap() || '');   // ชุดที่ใส่ + เลเวล + แมพที่ใช้คิด · เปลี่ยน = ผลแนะนำเก่าใช้ไม่ได้
-  const mktScan = async () => {
+  const mktScan = async opt => {
     const g = GM(), p = g && g.player, G = GR(); if (!p || !G || !NC.derive || !NC.gearStats || S.mktBusy) return; S.mktBusy = true; S.mktStale = false; ui();
     const tS = performance.now(); let tY = tS; const yld = async () => { if (performance.now() - tY > 12) { await sleep(0); tY = performance.now(); } };   // คืนการควบคุมให้เบราว์เซอร์วาดภาพทุก ~12 มิลลิวินาที ไม่ให้หน้าเกมค้าง
     try {
@@ -4431,6 +4431,7 @@
       const unpS = {}; for (const x of pick) { if (valOf('item:' + x.id) != null) continue; const k = /^acc/.test(x.k) ? 'acc' : x.k; if (bySlot[k] && bySlot[k].gain >= x.gain) continue; if (!unpS[k] || x.gain > unpS[k].gain) unpS[k] = Object.assign({ v: null, s: 0 }, x); }
       const unp = Object.values(unpS).sort((x, y) => y.gain - x.gain);
       S.mkt = { sig: gearSig(p), rows, unp, near, basis: mid ? ((NC.MAPS[mid] || {}).name || mid) : null, sets: setTop.map(s => Object.assign({ cost: s.pcs.filter(x => !x.own).reduce((a, x) => a + (valOf('item:' + x.id) || 0), 0), miss: s.pcs.filter(x => !x.own && valOf('item:' + x.id) == null).length }, s)), total: rows.reduce((a, x) => a + x.v, 0), priced, t: Date.now(), n: single.length };
+      if (opt && opt.live) { const ids = [...new Set([...rows.map(x => x.id), ...unp.map(x => x.id), ...setTop.flatMap(s => s.pcs.filter(x => !ownLive(x.id)).map(x => x.id))])].slice(0, 30); await liveScan(ids); }   // v1.48.165: กด ↻ ค้นใหม่ = อ่านราคาถูกสุดที่วางขายจริงของทุกชิ้นที่โชว์ (ไม่ใช้ราคาประเมิน)
     } catch (e) { log('แนะนำจากตลาด: ผิดพลาด ' + (e && e.message)); } finally { S.mktBusy = false; try { log('🛒 สแกนตลาด ' + ((performance.now() - tS) / 1000).toFixed(1) + ' วิ (คำนวณแบบพักให้เกมวาดภาพทุก ~12 มิลลิวินาที)'); } catch (e) {} ui(); }
   };
   // ราคาจริงตอนนี้: หลังกด 🔍 เกมเปิดหน้าตลาดของชิ้นนั้น → อ่านราคาถูกสุดที่วางขาย (ไม่นับของเราเอง) จากหน้านั้น · จำไว้ 10 นาที
@@ -4439,9 +4440,17 @@
   const liveRead = async key => {
     for (let i = 0; i < 30; i++) { await sleep(300); let st = null; try { st = NC.CMarket.state(); } catch (e) { return; } if (!st || !st.sheet || st.sheet.key !== key) continue;
       const c = st.cheap && st.cheap[key], ls = Array.isArray(st.list) ? st.list.filter(l => l && !l.mine && +l.price > 0) : null;
-      if (ls || (c && +(c.price || c) > 0)) { const v = ls && ls.length ? Math.min(...ls.map(l => +l.price)) : +(c.price || c) || null;
+      if (ls || (c && +(c.price || c) > 0)) { const v = ls && ls.length ? Math.min(...ls.map(l => +l.price)) : +(c && (c.price || c)) || null;   // v1.48.165: ไม่มีคนวางขายและไม่มี cheap → เดิม error (c เป็น undefined)
         S.live[key] = { v, n: ls ? ls.length : null, t: Date.now() }; log('🔍 ราคาตอนนี้ ' + itName(key.split(':')[1]) + ': ' + (v ? v.toLocaleString() + ' (ถูกสุดที่วางขาย' + (ls ? ' · ' + ls.length + ' รายการ' : '') + ')' : 'ไม่มีคนวางขาย')); ui(); return; } }
   };
+  // v1.48.165: อ่านราคาถูกสุดที่วางขายจริงทีละชิ้น (เปิดหน้าตลาดของเกมแบบเดียวกับปุ่ม 🔍 แล้วอ่านรายการ ไม่นับของเรา) · เว้นจังหวะ 0.5-1.1 วิ ต่อชิ้น · ชิ้นที่อ่านไว้ใน 30 วิ ข้าม · บอทกำลังทำงานอื่น (S.busy) ไม่เปิดตลาดซ้อน
+  const liveScan = async ids => { if (!(NC.CMarket && NC.CMarket.view && NC.CMarket.state)) { log('🔍 อ่านราคาจริง: เกมไม่มีหน้าตลาดให้เปิด → ใช้ราคาประเมิน'); return 0; }
+    if (S.busy) { log('🔍 อ่านราคาจริง: บอทกำลังทำงานอื่นอยู่ (กลับค่าย/ซื้อ) → ใช้ราคาประเมินก่อน · กด ↻ ค้นใหม่ อีกครั้งทีหลัง'); return 0; }
+    const list = ids.filter(id => { const L = S.live['item:' + id]; return !(L && Date.now() - L.t < 30000); }); let n = 0;
+    try { for (let i = 0; i < list.length; i++) { if (S.abort) break; const key = 'item:' + list[i]; S.mktMsg = 'อ่านราคาจริง ' + (i + 1) + '/' + list.length; ui();
+        try { NC.CMarket.view(key); } catch (e) { continue; } await liveRead(key); if (S.live[key]) n++; await sleep(500 + Math.random() * 600); } }
+    finally { S.mktMsg = ''; try { await closeAll(); } catch (e) { } }
+    log('🔍 อ่านราคาถูกสุดที่วางขายจริง ' + n + '/' + list.length + ' ชิ้น'); return n; };
   const effV = x => { const L = liveOf('item:' + x.id); return L ? L.v : x.v; };
   const vTxt = id => { const L = liveOf('item:' + id), v = valOf('item:' + id); return L ? (L.v ? '<span style="color:#5ed39a" title="ราคาถูกสุดที่วางขายตอนนี้">' + L.v.toLocaleString() + '</span>' : '<span style="color:#ff8f8f">ไม่มีขาย</span>') : v != null ? '<span title="' + (confOf('item:' + id) ? 'ค่ากลาง ' + confOf('item:' + id) + ' ครั้งที่ขายล่าสุด' + (confOf('item:' + id) < 5 ? ' (ซื้อขายน้อย ราคาอาจคลาด)' : '') : 'ประเมินจากราคากลาง 7 วัน / ขายล่าสุด') + '"' + (confOf('item:' + id) && confOf('item:' + id) < 5 ? ' style="opacity:.7"' : '') + '>~' + v.toLocaleString() + '</span>' + trendTag('item:' + id) : '<span style="color:' + C.dim + ';font-weight:400">ไม่มีราคา</span>'; };
   // ดรอปจากไหน: ของ → มอนที่ดรอป (NC.LOOT_DATA) → แมพที่มีมอนนั้น (NC.ROSTER) · ข้ามเหมือง (บอทลงเหมืองไม่ได้)
@@ -4505,7 +4514,7 @@
     }
     return box('🛒', 'แนะนำจากตลาด', '#ffd873', h + row('<span style="color:' + C.dim + '">💰 งบต่อชิ้น (0 = ไม่จำกัด)</span>', inp('mktBudget', 80)) +
       row('🤖 ซื้ออัตโนมัติ (ตอนกลับค่าย)', tog('mktAuto')) + (cfg.mktAuto ? row('<span style="color:' + C.dim + '">· แรงขึ้นอย่างน้อย (%)</span>', inp('mktGain', 50)) + row('<span style="color:' + C.dim + '">· ใช้ได้ต่อวัน</span>', inp('mktDay', 90)) + row('<span style="color:' + C.dim + '">· เหลือเงินสดไว้อย่างน้อย</span>', inp('mktKeep', 90)) + '<div style="font-size:14px;color:' + C.dim + ';text-align:right">วันนี้ซื้อไปแล้ว ' + mktDayRec().v.toLocaleString() + ' / ' + (+cfg.mktDay || 0).toLocaleString() + '</div>' : '') +
-      '<div style="display:flex;margin-top:4px">' + btnS('mkt', S.mktBusy ? 'กำลังค้น…' : '↻ ค้นใหม่') + '</div>' +
+      '<div style="display:flex;margin-top:4px">' + btnS('mkt', S.mktBusy ? (S.mktMsg || 'กำลังค้น…') : '↻ ค้นใหม่') + '</div>' +
       nt('🛒 กด 2 ครั้ง = ซื้อ (ต้องอยู่ร้านลุงโกโก้ · กำลังฟาร์ม = บอทกลับค่ายไปซื้อ ใส่ แล้วกลับมาฟาร์มต่อ) · ราคาขึ้นเกิน 10% จากที่เห็นตอนกด = ไม่ซื้อ', 'อัตโนมัติ: ไม่ซื้อของแพงกว่าราคาซื้อขายล่าสุดเกิน 20% · ช่องละชิ้น · รอบละไม่เกิน 3 ชิ้น', (M && M.basis ? 'คิดความแรงจาก DPS ในแมพ ' + M.basis + ' (สกิลที่ใช้จริง · ธาตุ · ประเภทอาวุธ) 75% + ความอึด 25% · ค่าพื้นฐาน ไม่รวมออปชัน/ดาว' : 'คิดความแรงจากค่าพื้นฐาน (ไม่รวมออปชัน/ดาว) · ตั้งแมพฟาร์มก่อน จะคิดจาก DPS ในแมพ'), '~ = ค่ากลาง 7 ครั้งที่ขายล่าสุด (จางลง = ซื้อขายน้อย) · ↓↑ = ราคากำลังลง/ขึ้น · <span style="color:#5ed39a">เขียว</span> = ราคาวางขายถูกสุดตอนกด 🔍', '🗺️ = แมพที่ดรอป · ชี้การ์ดค้างเพื่อดูรายละเอียด', 'ซื้อในตลาดได้ที่ Lv31 หรือ Premium' + (M ? ' · ค้นล่าสุด ' + new Date(M.t).toTimeString().slice(0, 5) : '')));
   };
   const p0 = () => (GM() && GM().player) || { equip: {} };
@@ -5526,7 +5535,7 @@
       if (!inCampHud()) { log('🔄 จะคัดกรองของในคลัง (ทุกชิ้น) ตอนเข้าค่ายรอบหน้า (ต้องยืนใกล้ลุงโกโก้)'); ui(); return; }
       if (S.busy) { log('🔄 รอขั้นตอนเดิมเสร็จก่อน แล้วค่อยกดใหม่'); return; } S.busy = true; log('🔄 คัดกรองของในคลัง (ทุกชิ้น) → เดินไปหาลุงโกโก้'); doSell().catch(e => log('คัดกรองคลัง: ผิดพลาด ' + (e && e.message))).finally(() => { S.busy = false; ui(); }); return; }
     if (a === 'setscan') { S.setRank = null; S.setSigT = 0; setScan(); return; }
-    if (a === 'mkt') { S.mkt = S.mkt ? Object.assign({}, S.mkt, { t: 0 }) : null; for (const k in PC) if (k.startsWith('item:')) PC[k].t = 0; mktScan(); return; }
+    if (a === 'mkt') { S.mkt = S.mkt ? Object.assign({}, S.mkt, { t: 0 }) : null; for (const k in PC) if (k.startsWith('item:')) PC[k].t = 0; mktScan({ live: true }); return; }
     if (a === 'mkbuy') { const id = ab.dataset.id; S.buyQ = S.buyQ || [];
       const qi = S.buyQ.findIndex(o => o.id === id); if (qi >= 0) { S.buyQ.splice(qi, 1); log('🛒 ยกเลิกรอซื้อ ' + itName(id)); ui(); return; }
       { const L0 = liveOf('item:' + id); if (!((L0 && L0.v) || valOf('item:' + id))) { log('🛒 ' + itName(id) + ': ยังไม่รู้ราคา → กด 🔍 เพื่ออ่านราคาที่วางขายจริงก่อน แล้วค่อยกดซื้อ'); ui(); return; } }
@@ -5558,8 +5567,8 @@
       catch (er) { if (!(er && er.message === 'STOP')) log('ผิดพลาด: ' + (er && er.message)); } finally { S.busy = false; S.status = ''; ui(); } return; }
     if (a === 'mkbuyset') { const i = +ab.dataset.i, n = +ab.dataset.n, M = S.mkt, st = M && M.sets && M.sets[i], t = st && (st.tiers || []).find(x => x.n === n); if (!t) return;
       if (setBuyOn() && S.setBuy.name === st.name && S.setBuy.n === n) { S.setBuy = null; S.buyQ = (S.buyQ || []).filter(o => !t.pcs.some(x => x.id === o.id)); log('🧩 ยกเลิกซื้อเซ็ต ' + st.name); ui(); return; }
-      const need = t.pcs.filter(x => !ownLive(x.id)), pr = x => { const L = liveOf('item:' + x.id); return (L && L.v) || valOf('item:' + x.id) || 0; }, noP = need.filter(x => !pr(x));
-      if (noP.length) { log('🧩 ' + st.name + ': ยังไม่รู้ราคา ' + noP.map(x => itName(x.id)).join(', ') + ' → กด 🔍 ที่ชิ้นนั้น (กดชื่อเซ็ตเพื่อเปิดรายชิ้น) แล้วค่อยกดซื้อ'); ui(); return; }
+      const need = t.pcs.filter(x => !ownLive(x.id)), pr = x => { const L = liveOf('item:' + x.id); return L ? (L.v || 0) : valOf('item:' + x.id) || 0; }, noP = need.filter(x => !pr(x));
+      if (noP.length) { log('🧩 ' + st.name + ': ' + noP.map(x => itName(x.id)).join(', ') + (noP.some(x => liveOf('item:' + x.id)) ? ' ไม่มีคนวางขายตอนนี้' : ' ยังไม่รู้ราคา → กด ↻ ค้นใหม่ หรือ 🔍 ที่ชิ้นนั้น') + ' → ซื้อครบเซ็ตไม่ได้'); ui(); return; }
       const key = 'set:' + i + ':' + n;
       if (!(S.buyArm && S.buyArm.id === key && Date.now() - S.buyArm.t < 3000)) { S.buyArm = { id: key, t: Date.now() }; root._last = null; ui(); setTimeout(() => { root._last = null; ui(); }, 3100); return; }
       S.buyArm = null; S.buyQ = S.buyQ || []; let tot = 0; for (const x of need) { const seen = pr(x); tot += seen; if (!S.buyQ.some(o => o.id === x.id)) S.buyQ.push({ id: x.id, seen }); }
