@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.174';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.175';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -5110,7 +5110,7 @@
         const bt = '<div style="display:flex;margin:6px 0 2px">' + btnS('setscan', S.setBusy ? 'กำลังคำนวณ…' : '↻ คำนวณเซ็ตใหม่') + '</div>';
         if (!SR) return '<div style="font-size:14.5px;color:' + C.dim + ';margin:4px 0">' + (S.setBusy ? '🔍 กำลังคำนวณว่าเซ็ตไหนแรงสุด…' : calcFrozen() ? '⏸ ตอนฟาร์มยังไม่คำนวณ (กันเกมกระตุก) · กดปุ่มด้านล่างเพื่อคำนวณเอง' : 'ยังไม่ได้คำนวณ') + '</div>' + bt;
         const top = SR.rows[0], B = top && top.best; if (!B) return '<div style="font-size:14.5px;color:' + C.dim + ';margin:4px 0">ยังไม่มีเซ็ตที่มีครบ 2 ชิ้นขึ้นไปให้เทียบ</div>' + bt;
-        const lines = top.bonus.map(T => { const on = T.n <= B.n; return '<div style="display:flex;gap:5px;' + (on ? '' : 'opacity:.6') + '"><span style="color:#c792ff;flex:none">•</span><span><b>' + T.n + ' ชิ้น:</b> ' + (T.txt || '-') + (on ? '' : ' <span style="font-size:13px;color:' + C.dim + '">(ยังมีชิ้นไม่ถึง)</span>') + '</span></div>'; }).join('');
+        const lines = top.bonus.map(T => { const on = T.n <= B.n; return '<div style="display:flex;gap:5px;' + (on ? '' : 'opacity:.6') + '"><span style="color:#c792ff;flex:none">•</span><span><b>' + T.n + ' ชิ้น:</b> ' + (T.txt || '-') + (on ? '' : ' <span style="font-size:13px;color:' + C.dim + '">(ยังมีไม่ครบ ' + T.n + ' ชิ้น)</span>') + '</span></div>'; }).join('');
         const wear = B.pcs.map(x => itName(x.id) + (x.loc === 'store' ? ' (ในคลัง)' : x.loc === 'bag' ? ' (ในกระเป๋า)' : '')).join(' · ');
         const good = B.gain >= 0.005 && !B.worn;
         return '<div style="margin:6px 0 2px;padding:8px 10px;border-radius:9px;background:' + (good ? '#1f3a2e' : '#1d2a4d') + ';border:1px solid ' + (good ? '#3fbf86' : '#3c5aa8') + ';font-size:14.5px;line-height:1.45">' +
