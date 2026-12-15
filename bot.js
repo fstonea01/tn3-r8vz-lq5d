@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.163';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.164';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1258,7 +1258,7 @@
     if (S.wStuck && (wp < cfg.weightPct || S.wStuck !== cfg.weightPct)) S.wStuck = 0;
     if ((wp >= cfg.weightPct && (!S.wStuck || wp >= K.W_GATE)) || wp >= K.W_GATE) return 'น้ำหนัก ' + Math.round(wp) + '%';
     const pw = potWhy(s); if (pw) return pw;
-    if (S.buyQ && S.buyQ.length) return 'ซื้อของจากตลาด';
+    if ((S.buyQ && S.buyQ.length) || setBuyOn()) return (S.buyQ && S.buyQ.length) ? 'ซื้อของจากตลาด' : 'ใส่เซ็ต';
     if (S.reviewNow) return 'คัดกรองของในคลัง';
     if (S.sellNow) return 'ขายเดี๋ยวนี้';
     if (S.mkNow) return 'วางขายตลาด';
@@ -1714,6 +1714,23 @@
       if (got) { const r = mktDayRec(); r.v += l.price; save(); log('🛒 ซื้อ ' + itName(id) + ' ' + l.price.toLocaleString() + ' เหรียญ (' + why + ')'); return { ok: true, price: l.price, u: got.u }; }
       await sleep(400); if ((+readState().gold || 0) < g0 - 1) return { ok: false, msg: 'เงินหักแล้วแต่ยังไม่เห็นของ (ดูกระเป๋า/จดหมาย)' }; }
     return { ok: false, msg: 'รายการที่ซื้อได้หมดแล้ว/โดนตัดหน้า' }; };
+  // v1.48.164: ซื้อครบเซ็ต + ใส่ทีเดียว · S.setBuy = { name, n, pcs:[{id,k}], t } · ซื้อเฉพาะชิ้นที่ยังไม่มี (ที่สวม/กระเป๋า/คลัง ข้ามหมด) ผ่านคิวซื้อเดิม (S.buyQ · เพดานราคา +10%) แล้วใส่ครบทุกชิ้นของขั้นนั้น
+  const ownLive = id => { const g = GM(), p = g && g.player, G = GR(); if (!p || !G || !id) return false; return Object.values(p.equip || {}).includes(id) || G.bag(p).some(c => c.id === id) || G.store(p).some(c => c.id === id); };
+  const setBuyOn = () => !!(S.setBuy && Date.now() - S.setBuy.t < 600000);
+  const wearSetPass = async g => { const sb = S.setBuy; S.setBuy = null; if (!sb) return 0; const G = GR(), p = g && g.player; if (!G || !G.use || !p) return 0;
+    const miss = sb.pcs.filter(x => !ownLive(x.id));
+    if (miss.length) { log('🧩 ใส่เซ็ต ' + sb.name + ': ยังขาด ' + miss.map(x => itName(x.id)).join(', ') + ' (ซื้อไม่ได้/โดนตัดหน้า) → ไม่ใส่ (ใส่ไม่ครบโบนัสไม่ติด)'); return 0; }
+    const isWorn = x => /^acc/.test(x.k) ? ['acc1', 'acc2'].some(k => p.equip[k] === x.id) : p.equip[x.k] === x.id; let n = 0; const took = []; S.gearBusy = Date.now();
+    try { for (const x of sb.pcs) { if (isWorn(x)) continue; const worn = G.wornUids(p); let c = G.bag(p).find(q => q.id === x.id && !worn.has(q.u));
+        if (!c) { const sc = G.store(p).find(q => q.id === x.id); if (sc) { const r = await storeMove(g, sc.u, false); if (r) { log('🧩 ใส่เซ็ต: เอา ' + itName(x.id) + ' ออกจากคลังไม่ได้ (' + r + ')'); continue; } took.push(sc.u); await sleep(150); c = G.bag(p).find(q => q.u === sc.u); } }
+        if (!c) { log('🧩 ใส่เซ็ต: หา ' + itName(x.id) + ' ไม่เจอในกระเป๋า'); continue; }
+        if (/^acc/.test(x.k) && NC.EquipUI) NC.EquipUI.accPick = x.k; try { G.use(g, c.u); } catch (e) { } await sleep(200);
+        if (isWorn(x)) { n++; S.gearLog.unshift(new Date().toTimeString().slice(0, 5) + ' ' + (SLOT_TH[x.k] || x.k) + ' → ' + itName(x.id)); }
+        else { S.gearBad.add(c.u); log('🧩 ใส่เซ็ต: ใส่ ' + itName(x.id) + ' ไม่ได้ (อาชีพ/เงื่อนไขไม่ผ่าน)'); } }
+    } finally { if (NC.EquipUI) NC.EquipUI.accPick = null; S.gearBusy = 0; }
+    for (const u of took) { const wornNow = G.wornUids(p).has(u); if (!wornNow && G.bag(p).some(c => c.u === u)) { try { await storeMove(g, u, true); } catch (e) { } } }   // หยิบออกจากคลังแล้วไม่ได้ใส่ → ฝากกลับ
+    S.gearLog.length = Math.min(S.gearLog.length, 8); try { NC.applyGear(g); NC.saveGame(g); } catch (e) { }
+    log('🧩 ใส่เซ็ต ' + sb.name + ' (' + sb.n + ' ชิ้น): ใส่ ' + n + ' ช่อง' + (n < sb.pcs.length && sb.pcs.some(x => !isWorn(x)) ? ' · ยังไม่ครบ ' + sb.pcs.filter(x => !isWorn(x)).map(x => itName(x.id)).join(', ') : ' ✓')); return n; };
   const mktBuyPass = async g => {   // ในวงจรค่าย หน้าร้านลุงโกโก้ หลังขายของ
     const G = GR(), p = g && g.player; if (!G || !p || !(NC.CMarket && NC.CMarket.view)) return 0; let n = 0; const bought = [];
     // 1) ที่กดสั่งเอง (ไม่ติดงบอัตโนมัติ แต่ไม่ซื้อถ้าราคาขึ้นเกิน 10% จากที่เห็นตอนกด)
@@ -1731,7 +1748,8 @@
       }
     try { await closeAll(); } catch (e) { }
     // 3) ใส่ทันที: ของที่ซื้อแล้วแรงขึ้นจริง (ระบบใส่ของเดิม · ถ้าปิดอยู่ ใส่ชิ้นที่ซื้อตรงๆ)
-    if (bought.length) { let k = 0; if (cfg.gearAuto) { try { k = await autoEquip(g, true); } catch (e) { } }
+    if (setBuyOn()) { try { await wearSetPass(g); } catch (e) { if (e && e.message === 'STOP') throw e; log('🧩 ใส่เซ็ต: ผิดพลาด ' + (e && e.message)); } S.mkt = S.mkt ? Object.assign({}, S.mkt, { t: 0 }) : null; }
+    else if (bought.length) { let k = 0; if (cfg.gearAuto) { try { k = await autoEquip(g, true); } catch (e) { } }
       if (!k) for (const b of bought) { try { G.use(g, b.u); await sleep(200); } catch (e) { } }
       S.mkt = S.mkt ? Object.assign({}, S.mkt, { t: 0 }) : null; }   // ค้นใหม่รอบหน้า (ของที่ใส่เปลี่ยนแล้ว)
     return n; };
@@ -1876,7 +1894,7 @@
         for (const t of newOnes) { const l = m2.find(l => l.state === 'open' && !known.has(l.id) && !mkOwn().includes(l.id) && (t.k === 'item' ? (l.copy || {}).u === t.u : l.itemId === t.id)); if (l) mkOwnAdd(l.id); } } }
     try { await closeAll(); } catch (e) { } return n; };
   const doSell = async () => {
-    if (!cfg.sellMats && !cfg.sellEquip && !cfg.buyPots && !cfg.mktAuto && !(S.buyQ && S.buyQ.length) && !S.reviewNow && !cfg.storeReview && !cfg.mktSell && !S.mkNow && !(cfg.plan && cfg.plan.resetWant)) return;
+    if (!cfg.sellMats && !cfg.sellEquip && !cfg.buyPots && !cfg.mktAuto && !(S.buyQ && S.buyQ.length) && !setBuyOn() && !S.reviewNow && !cfg.storeReview && !cfg.mktSell && !S.mkNow && !(cfg.plan && cfg.plan.resetWant)) return;
     const wt = () => { const x = readState(); return x.wMax ? Math.round(x.w / x.wMax * 100) + '%' : '?'; };
     const act = t => { S.status = 'ค่าย · ' + t; ui(); };   // บอกว่ากำลังทำอะไรอยู่ละเอียดๆ
     log('ขาย: เริ่ม (น้ำหนัก ' + wt() + ')'); act('เปิดร้านลุงโกโก้');
@@ -1935,7 +1953,7 @@
     // เงินจากการขายมาจากเซิร์ฟ (ออนไลน์) อาจมาช้ากว่าที่กด → รอให้เงินนิ่งก่อนนับ (สูงสุด 6 วิ) + เฝ้าต่ออีก 30 วิ (stSample) เงินที่มาทีหลังยังนับเป็น "ขายของ" ไม่ตกไปอยู่ "หีบ/เควส/รางวัล"
     act('รอเงินจากการขายเข้า'); let g1 = readState().gold; { const t0 = Date.now(); let st0 = Date.now(); while (Date.now() - t0 < 6000) { await sleep(400); const g = readState().gold; if (g !== g1) { g1 = g; st0 = Date.now(); } else if (Date.now() - st0 > 1500) break; } }
     if (g0 != null && g1 != null) { S.sold += Math.max(0, g1 - g0); log('ขายของ +' + Math.max(0, g1 - g0).toLocaleString() + ' (น้ำหนักเหลือ ' + wt() + ')'); S.sellTail = { until: Date.now() + 30000, g: g1 }; }
-    try { if ((S.buyQ && S.buyQ.length) || cfg.mktAuto) { act('เช็กตลาด/ซื้อของที่ตั้งไว้'); await mktBuyPass(GM()); w = await openShop(); } } catch (e) { if (e && e.message === 'STOP') throw e; log('ซื้อจากตลาด: ผิดพลาด ' + (e && e.message)); }
+    try { if ((S.buyQ && S.buyQ.length) || cfg.mktAuto || setBuyOn()) { act('เช็กตลาด/ซื้อของที่ตั้งไว้'); await mktBuyPass(GM()); w = await openShop(); } } catch (e) { if (e && e.message === 'STOP') throw e; log('ซื้อจากตลาด: ผิดพลาด ' + (e && e.message)); }
     try { act('ซื้อยา'); await buyPots(shopWin() || w); } catch (e) { if (e && e.message === 'STOP') throw e; log('ซื้อยา: ผิดพลาด ' + (e && e.message)); }
     await closeAll();
   };
@@ -4474,14 +4492,15 @@
       const bShort = s => (s.bonus || []).map(x => x.replace(/^ครบ\s*(\d+)\s*ชิ้น\s*(\([^)]*\))?\s*:?\s*/, '$1 ชิ้น: ')).join(' · ');
       if ((M.near || []).length) { h += '<div data-a="mknear" style="cursor:pointer;font-size:14px;color:' + C.dim + ';margin:6px 0 2px">' + (S.mkNear ? '▾' : '▸') + ' ดูชิ้นที่แรงขึ้นไม่ถึง 2% (' + M.near.length + ')</div>';
         if (S.mkNear) h += M.near.map(x => '<div style="display:flex;gap:6px;font-size:15px;margin:3px 0 3px 12px" title="' + itName(x.id) + '"><span style="' + nmS + '">' + (SLOT_IC[x.k] || '📦') + ' ' + itName(x.id) + ' <span style="color:' + C.dim + ';font-size:13px">(แทน ' + (x.cur ? itName(x.cur) : 'ช่องว่าง') + ')</span></span><b style="white-space:nowrap;color:' + (!x.lock && x.gain >= 0 ? '#9fb3c8' : '#ff7a7a') + '">' + (x.lock ? '🔒 ' + x.lock.join(', ') + ' ใช้ไม่ได้' : (x.gain >= 0 ? '+' : '') + (x.gain * 100).toFixed(1) + '%') + '</b></div>').join('') + '<div style="font-size:13px;color:' + C.dim + ';margin:0 0 4px 12px">ไม่ถึงเกณฑ์ 2% เลยไม่แนะนำซื้อ · เทียบกับชุดที่ใส่อยู่ตอนกดค้น</div>'; }
-      if (M.sets.length) h += '<div style="font-size:15px;font-weight:700;margin:8px 0 2px;color:#c792ff">🧩 ทั้งเซ็ต <span style="font-weight:400;color:' + C.dim + ';font-size:13px">(กดชื่อเพื่อดูรายชิ้น)</span></div>' + M.sets.map((s, i) => { const op = S.mkOpen === i, nOwn = s.pcs.filter(x => x.own).length;
+      if (M.sets.length) h += '<div style="font-size:15px;font-weight:700;margin:8px 0 2px;color:#c792ff">🧩 ทั้งเซ็ต <span style="font-weight:400;color:' + C.dim + ';font-size:13px">(กดชื่อเพื่อดูรายชิ้น)</span></div>' + M.sets.map((s, i) => { const op = S.mkOpen === i, nOwn = s.pcs.filter(x => ownLive(x.id)).length;
         return '<div style="margin:5px 0;padding:6px 8px;border-radius:8px;background:#221a3a;border:1px solid #c792ff55">' +
           '<div data-a="mkset" data-i="' + i + '" style="cursor:pointer;display:flex;align-items:center;gap:6px"><b style="' + nmS + ';font-size:16px;color:#d9c2ff">' + (op ? '▾ ' : '▸ ') + s.name + ' <span style="font-weight:400;font-size:14px;color:' + C.dim + '">' + nOwn + '/' + s.pcs.length + '</span></b><span style="white-space:nowrap;font-size:14px;color:' + C.dim + '">' + (s.lvReq ? 'Lv' + s.lvReq : '') + '</span></div>' +
-          (s.tiers || [{ n: s.pcs.length, txt: bShort(s), pcs: s.pcs, gain: s.gain, full: true }]).map(t => { const buy = t.pcs.filter(x => !x.own), miss = buy.filter(x => valOf('item:' + x.id) == null).length, cost = buy.reduce((a, x) => a + (effV({ id: x.id, v: valOf('item:' + x.id) }) || 0), 0);
+          (s.tiers || [{ n: s.pcs.length, txt: bShort(s), pcs: s.pcs, gain: s.gain, full: true }]).map(t => { const buy = t.pcs.filter(x => !ownLive(x.id)), miss = buy.filter(x => valOf('item:' + x.id) == null).length, cost = buy.reduce((a, x) => a + (effV({ id: x.id, v: valOf('item:' + x.id) }) || 0), 0);
             const who = t.full ? 'ครบเซ็ต' : t.pcs.map(x => String(SLOT_TH[x.k] || x.k).replace(/\s*\d+$/, '')).join(' + ');
             return '<div style="margin-top:4px;font-size:14px;line-height:1.35"><div style="display:flex;align-items:center;gap:6px"><b style="flex:none;width:44px;color:#d9c2ff">' + t.n + ' ชิ้น</b><b style="flex:none;color:' + (t.gain >= 0 ? '#5ed39a' : '#ff8f8f') + ';font-size:15px">' + pct(t.gain) + '</b><span style="color:' + C.dim + ';min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + who + '</span><b style="margin-left:auto;white-space:nowrap;color:#ffd873">' + (!buy.length ? '<span style="font-weight:400;color:#5ed39a">มีครบแล้ว</span>' : miss ? '<span style="font-weight:400;font-size:13px;color:' + C.dim + '">ขาดราคา ' + miss + '</span>' : '~' + cost.toLocaleString()) + '</b></div>' +
-              (t.txt ? '<div style="margin-left:50px;color:' + C.dim + '">' + t.txt + '</div>' : '') + '</div>'; }).join('') +
-          (op ? '<div style="margin-top:5px;border-top:1px dashed #c792ff44;padding-top:3px">' + s.pcs.map(x => '<div style="display:flex;align-items:center;gap:5px;font-size:15px;margin:4px 0" title="' + itName(x.id) + '"><span style="flex:none;color:' + (x.own ? '#5ed39a' : '#ff8f8f') + '">' + (x.own ? '✓' : '✗') + '</span><span style="' + nmS + '">' + itName(x.id) + '</span>' + (x.own ? '<span style="color:' + C.dim + ';font-size:14px">มีแล้ว</span>' : '<b style="white-space:nowrap;color:#ffd873">' + vTxt(x.id) + '</b>' + mkBtns(x.id)) + '</div>' + (S.dropOpen === x.id ? dropBox(x.id) : '')).join('') + '</div>' : '') + '</div>'; }).join('');
+              (t.txt ? '<div style="margin-left:50px;color:' + C.dim + '">' + t.txt + '</div>' : '') + (() => { const wornAll = t.pcs.every(x => { const pp = (GM() || {}).player || {}; return Object.values(pp.equip || {}).includes(x.id); }); if (wornAll) return ''; const key = 'set:' + i + ':' + t.n, armed = S.buyArm && S.buyArm.id === key && Date.now() - S.buyArm.t < 3000, queued = setBuyOn() && S.setBuy.name === s.name && S.setBuy.n === t.n;
+              return '<div style="margin:3px 0 0 50px"><span data-a="mkbuyset" data-i="' + i + '" data-n="' + t.n + '" style="cursor:pointer;display:inline-block;padding:3px 10px;border-radius:8px;border:1px solid ' + (armed ? '#ffd873' : '#c792ff88') + ';background:' + (armed ? '#4a3b12' : '#2c3354') + ';color:#e8eaf6;font-size:13.5px">' + (queued ? '⏳ รอกลับค่าย · กดยกเลิก' : armed ? '✔ กดอีกครั้งเพื่อยืนยัน' : buy.length ? '🛒 ซื้อที่ขาด ' + buy.length + ' ชิ้น' + (miss ? '' : ' ~' + cost.toLocaleString()) + ' แล้วใส่ครบ' : '⚔️ มีครบแล้ว ใส่เลย') + '</span></div>'; })() + '</div>'; }).join('') +
+          (op ? '<div style="margin-top:5px;border-top:1px dashed #c792ff44;padding-top:3px">' + s.pcs.map(x => '<div style="display:flex;align-items:center;gap:5px;font-size:15px;margin:4px 0" title="' + itName(x.id) + '"><span style="flex:none;color:' + (ownLive(x.id) ? '#5ed39a' : '#ff8f8f') + '">' + (ownLive(x.id) ? '✓' : '✗') + '</span><span style="' + nmS + '">' + itName(x.id) + '</span>' + (ownLive(x.id) ? '<span style="color:' + C.dim + ';font-size:14px">มีแล้ว</span>' : '<b style="white-space:nowrap;color:#ffd873">' + vTxt(x.id) + '</b>' + mkBtns(x.id)) + '</div>' + (S.dropOpen === x.id ? dropBox(x.id) : '')).join('') + '</div>' : '') + '</div>'; }).join('');
       if (budget) h += '<div style="margin-top:8px;padding:6px 8px;border-radius:8px;background:#1d3b2c;font-size:15px">💡 งบ ' + (+cfg.mktBudget).toLocaleString() + ': ' + (budget.list.length ? budget.list.map(x => itName(x.id)).join(' + ') + '<br><b>~' + budget.cost.toLocaleString() + '</b> · แรงขึ้นราว <b style="color:#5ed39a">' + pct(budget.gain) + '</b>' : 'งบไม่พอซื้อชิ้นไหนเลย') + '</div>';
     }
     return box('🛒', 'แนะนำจากตลาด', '#ffd873', h + row('<span style="color:' + C.dim + '">💰 งบต่อชิ้น (0 = ไม่จำกัด)</span>', inp('mktBudget', 80)) +
@@ -5537,6 +5556,17 @@
           else { log('🗺️ วาร์ปไม่ได้ (ยังไม่เคยไป) → เดินไป ' + (pth.length - 1) + ' แมพ · กดควบคุมเกมเมื่อไรบอทหยุดเดินให้'); const r = await travel(id); ok = r === true; } }
         if (ok) { if (cfg.pickAllMobs) await pickAllMobs(true); await ensureAuto(); } else log('🗺️ ไปแมพนี้ไม่สำเร็จ'); }
       catch (er) { if (!(er && er.message === 'STOP')) log('ผิดพลาด: ' + (er && er.message)); } finally { S.busy = false; S.status = ''; ui(); } return; }
+    if (a === 'mkbuyset') { const i = +ab.dataset.i, n = +ab.dataset.n, M = S.mkt, st = M && M.sets && M.sets[i], t = st && (st.tiers || []).find(x => x.n === n); if (!t) return;
+      if (setBuyOn() && S.setBuy.name === st.name && S.setBuy.n === n) { S.setBuy = null; S.buyQ = (S.buyQ || []).filter(o => !t.pcs.some(x => x.id === o.id)); log('🧩 ยกเลิกซื้อเซ็ต ' + st.name); ui(); return; }
+      const need = t.pcs.filter(x => !ownLive(x.id)), pr = x => { const L = liveOf('item:' + x.id); return (L && L.v) || valOf('item:' + x.id) || 0; }, noP = need.filter(x => !pr(x));
+      if (noP.length) { log('🧩 ' + st.name + ': ยังไม่รู้ราคา ' + noP.map(x => itName(x.id)).join(', ') + ' → กด 🔍 ที่ชิ้นนั้น (กดชื่อเซ็ตเพื่อเปิดรายชิ้น) แล้วค่อยกดซื้อ'); ui(); return; }
+      const key = 'set:' + i + ':' + n;
+      if (!(S.buyArm && S.buyArm.id === key && Date.now() - S.buyArm.t < 3000)) { S.buyArm = { id: key, t: Date.now() }; root._last = null; ui(); setTimeout(() => { root._last = null; ui(); }, 3100); return; }
+      S.buyArm = null; S.buyQ = S.buyQ || []; let tot = 0; for (const x of need) { const seen = pr(x); tot += seen; if (!S.buyQ.some(o => o.id === x.id)) S.buyQ.push({ id: x.id, seen }); }
+      S.setBuy = { name: st.name, n, pcs: t.pcs.map(x => ({ id: x.id, k: x.k })), t: Date.now() };
+      log('🧩 สั่งเซ็ต ' + st.name + ' (' + n + ' ชิ้น): ' + (need.length ? 'ซื้อ ' + need.map(x => itName(x.id)).join(' + ') + ' ~' + tot.toLocaleString() + ' · มีแล้ว ' + (t.pcs.length - need.length) + ' ชิ้น ข้าม' : 'มีครบทุกชิ้นแล้ว') + ' → กลับค่ายไป' + (need.length ? 'ซื้อแล้ว' : '') + 'ใส่ให้'); ui();
+      if (!S.running && !S.busy) { S.abort = false; S.busy = true; try { await campCycle(need.length ? 'ซื้อของจากตลาด' : 'ใส่เซ็ต'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; ui(); } }
+      return; }
     if (a === 'mkset') { const i = +ab.dataset.i; S.mkOpen = S.mkOpen === i ? null : i; ui(); return; }
     if (a === 'vx') { const k = 'vx' + ab.dataset.vx; S[k] = !S[k]; ui(); return; }
     if (a === 'gearnow') { if (S.busy) { log('อุปกรณ์: บอทกำลังทำงานอื่นอยู่ ลองใหม่อีกครั้ง'); return; } S.busy = true; try { const n = await autoEquip(GM(), false); if (!n) log('อุปกรณ์: ชุดที่ใส่อยู่ดีที่สุดแล้ว (จากของในกระเป๋า)'); S.hintT = 0; } catch (e) { log('อุปกรณ์: ผิดพลาด ' + (e && e.message)); } finally { S.busy = false; ui(); } return; }
@@ -5724,7 +5754,7 @@
   };
   root.addEventListener('change', onChange); sp.addEventListener('change', onChange);
   root.addEventListener('focusout', () => setTimeout(ui, 150)); sp.addEventListener('focusout', () => setTimeout(ui, 150));
-  window.__ncBot = { BOSS, DG, DGR, dgRingEnsure, PC, WD: wdState, stageWarp, logGet: () => S.log, FAST, dbgOn: () => (DBGX = {}), dbgGet: () => DBGX, planCompare, leafPaths, selfTest, freeResetPass, planPhases, pickBar, planBuilds, pathLv, aoeCap, resetCheck, evalCtx: (...a) => DPS.evalCtx(...a), skBest, planRun, planPath, planScore, planMids, baseWeapons, skAuto, shopWin, buyPots, mkPass, mkPlan, sellMatsDirect, mktBuyPass, mktBuyOne, sellSeeds, matPut, matTake, bkkDay, pickAllMobs, sellKits, MS, measSum, DPS, elOf, myAtk, scanAllMaps, readVitals, mapSwitch, recMaps, fltVerdict, fltKeep, fltCount, travel, stReset, stSample, parseXp, cfg, S, tick, warp, campCycle, readState, here, doSell, doBrew, doRepair, readDur, autoEquip, keepPass, valScan, gearPlan, mktScan, huntCheck, applyLowPower };
+  window.__ncBot = { BOSS, DG, DGR, dgRingEnsure, PC, WD: wdState, stageWarp, logGet: () => S.log, FAST, dbgOn: () => (DBGX = {}), dbgGet: () => DBGX, planCompare, leafPaths, selfTest, freeResetPass, planPhases, pickBar, planBuilds, pathLv, aoeCap, resetCheck, evalCtx: (...a) => DPS.evalCtx(...a), skBest, planRun, planPath, planScore, planMids, baseWeapons, skAuto, shopWin, buyPots, mkPass, mkPlan, sellMatsDirect, mktBuyPass, wearSetPass, ownLive, mktBuyOne, sellSeeds, matPut, matTake, bkkDay, pickAllMobs, sellKits, MS, measSum, DPS, elOf, myAtk, scanAllMaps, readVitals, mapSwitch, recMaps, fltVerdict, fltKeep, fltCount, travel, stReset, stSample, parseXp, cfg, S, tick, warp, campCycle, readState, here, doSell, doBrew, doRepair, readDur, autoEquip, keepPass, valScan, gearPlan, mktScan, huntCheck, applyLowPower };
   { const dT = setInterval(() => { if (!(window.NC && NC.MAPS && GM())) return; clearInterval(dT); const ml = cfg.mapList || [];   // รายชื่อแมพที่โหลดไว้ก่อนเวอร์ชันนี้ไม่มีชั้นดัน → เติมให้เองไม่ต้องกดโหลดใหม่
       if (cfg.mapListD !== 4) { const L = buildMapList(); if (L) { cfg.mapList = L; cfg.mapListD = 4; save(); log('อัปเดตรายชื่อแมพจากข้อมูลเกม: ' + L.length + ' แมพ (ชั้นดัน/เหมือง ' + L.filter(x => x.d).length + ' ชั้น)'); ui(); }
         else if (ml.length && cfg.mapListD !== 2) { cfg.mapList = withDungeons(ml); cfg.mapListD = 2; save(); ui(); } } }, 2000); setTimeout(() => clearInterval(dT), 120000); }
