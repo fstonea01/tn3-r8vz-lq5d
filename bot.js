@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.167';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.168';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -5774,8 +5774,9 @@
   ui(); setInterval(ui, 3000);
   { PF.boot = performance.now() - PF.t0;
     const pfReport = tag => { try { const nv = (performance.getEntriesByType('navigation') || [])[0] || {}, r0 = x => Math.round(x || 0), top = Object.entries(PF.lab).filter(([, r]) => r.sum >= 30 || r.over).sort((a, b) => b[1].sum - a[1].sum).slice(0, 5).map(([k, r]) => k + ' ×' + r.n + ' รวม ' + r0(r.sum) + 'ms (ช้าสุด ' + r0(r.max) + (r.over ? ' · เกิน50ms ' + r.over + ' ครั้ง' : '') + ')');
-        log('🐢 ความหน่วง ' + tag + ': หน้าโหลด DOM ' + r0(nv.domContentLoadedEventEnd) + 'ms · โหลดครบ ' + r0(nv.loadEventEnd) + 'ms · บอทเริ่มที่ ' + r0(PF.t0) + 'ms · บอทตั้งตัว ' + r0(PF.boot) + 'ms · งานหน่วง(>50ms)ทั้งหน้า ' + PF.ltN + ' งาน รวม ' + r0(PF.ltSum) + 'ms ใหญ่สุด ' + r0(PF.ltMax) + 'ms · งานของบอท: ' + (top.length ? top.join(' | ') : 'ไม่มีตัวหนัก')); } catch (e) { } };
-    setTimeout(() => pfReport('ที่ 20 วิ'), 20000); setTimeout(() => pfReport('ที่ 3 นาที'), 180000); }
+        log('🐢 ความหน่วง ' + tag + ': หน้าโหลด DOM ' + r0(nv.domContentLoadedEventEnd) + 'ms · โหลดครบ ' + r0(nv.loadEventEnd) + 'ms · บอทเริ่มที่ ' + r0(PF.t0) + 'ms · บอทตั้งตัว ' + r0(PF.boot) + 'ms · งานหน่วง(>50ms)ทั้งหน้า ' + PF.ltN + ' งาน รวม ' + r0(PF.ltSum) + 'ms ใหญ่สุด ' + r0(PF.ltMax) + 'ms · งานของบอท: ' + (top.length ? top.join(' | ') : 'ไม่มีตัวหนัก') + (() => { try { const m = performance.memory, ls = Object.keys(localStorage).reduce((t, k) => t + k.length + (localStorage.getItem(k) || '').length, 0); return ' · หน่วยความจำ JS ' + (m ? Math.round(m.usedJSHeapSize / 1048576) + 'MB' : '?') + ' · โหนดหน้าเว็บ ' + document.getElementsByTagName('*').length.toLocaleString() + ' · localStorage ' + Math.round(ls / 1024) + 'KB'; } catch (e) { return ''; } })()); } catch (e) { } };
+    setTimeout(() => pfReport('ที่ 20 วิ'), 20000); setTimeout(() => pfReport('ที่ 3 นาที'), 180000);
+    let pfN = 0; setInterval(() => { pfN++; if (pfN <= 16) pfReport('เปิดมา ' + (pfN * 30 >= 60 ? (pfN * 30 / 60) + ' ชม.' : '30 นาที')); }, 30 * 60000); }   // v1.48.168: ทุก 30 นาที (สูงสุด 8 ชม.) · ดูว่าหน้าบวม/งานหนักขึ้นเมื่อเปิดนาน
   // v1.48.145: เริ่มบอทต่อเองหลังเกมรีโหลด · ตอนบอทรัน จดเวลาไว้ทุก 5 วิ · หยุดบอท/บอทหยุดเอง = ลบ · โหลดหน้าใหม่แล้วมีบันทึกอายุไม่เกิน resumeMin นาที → รอเข้าตัวละครเดิม แล้วกดเริ่มให้
   { let RS0 = null; try { RS0 = JSON.parse(localStorage.getItem(RS_KEY) || 'null'); } catch (e) { }
     const mins = cfg.resumeOn === false ? 0 : 10, wmin = +cfg.resumeWaitMin, nowT = Date.now(), waiting = !!(RS0 && RS0.w0), W0 = waiting ? RS0.w0 : nowT;   // waiting = โหลดหน้าซ้ำเพราะเข้าเกมไม่ได้ (นับเพดานจากครั้งแรกที่รอ)
