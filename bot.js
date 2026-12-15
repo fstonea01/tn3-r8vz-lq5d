@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.169';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.170';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1997,6 +1997,7 @@
     if (botUpdDue()) { S.botUpdTry = Date.now(); S.botUpdWant = false; if (botReload()) { await sleep(15000); return true; } }
     if (cfg.autoUpdate !== false && Date.now() - (S.updTry || 0) > 120000 && updBtn()) { await doUpdate(); return true; }
     { const s1 = readState(); if (potWhyRaw(s1)) { S.potHold = (s1.gold || 0) + bagVal(); log('ยายังต่ำกว่าเกณฑ์ (เงินไม่พอซื้อ) → ฟาร์มต่อ ไม่กลับเพราะยาจนกว่าเงินจะเพิ่ม (กลับอีกทีตอนกระเป๋าเต็ม/ความทนต่ำ)'); } else S.potHold = null; }
+    if (S.campStay && !S.running) { S.status = 'อยู่ค่าย (บอทไม่ได้รัน)'; log('🏕 ทำธุระค่ายเสร็จ → อยู่ในค่ายต่อ (บอทไม่ได้รัน ไม่ออกไปฟาร์มเอง)'); return true; }   // v1.48.170: กดซื้อ/ใส่เซ็ต/ทดสอบรอบค่ายตอนบอทหยุด = ทำธุระแล้วจบ ไม่ออกฟาร์ม
     huntCheck();
     if (AM()) {   // ตรวจแมพที่เหมาะกับเราที่สุดทุกครั้งที่ทำธุระค่ายเสร็จ ก่อนออกไปฟาร์ม (ถ้าเจอแมพที่ดีกว่า จะวาร์ปไปแมพใหม่เลย)
       S.status = 'หาแมพที่เหมาะกับเราที่สุด'; ui(); try { await mapSwitch(); } catch (er) { if (er && er.message === 'STOP') throw er; log('ตรวจแมพ: ผิดพลาด ' + (er && er.message)); }
@@ -5551,7 +5552,7 @@
       if (!seen) { log('🛒 ' + itName(id) + ': ยังไม่รู้ราคา → กด 🔍 เพื่ออ่านราคาที่วางขายจริงก่อน แล้วค่อยกดซื้อ'); ui(); return; }
       S.buyQ.push({ id, seen });
       log('🛒 สั่งซื้อ ' + itName(id) + (seen ? ' (เห็นราคา ~' + seen.toLocaleString() + ')' : '') + (S.running ? ' → กลับค่ายไปซื้อ' : ' → กลับค่ายไปซื้อตอนนี้')); ui();
-      if (!S.running && !S.busy) { S.abort = false; S.busy = true; try { await campCycle('ซื้อของจากตลาด'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; ui(); } }
+      if (!S.running && !S.busy) { S.abort = false; S.busy = true; S.campStay = true; try { await campCycle('ซื้อของจากตลาด'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; S.campStay = false; ui(); } }
       return; }
     if (a === 'mkview') { const key = ab.dataset.k; try { NC.CMarket.view(key); } catch (e) { log('เปิดตลาดไม่ได้: ' + (e && e.message)); return; } liveRead(key); return; }
     if (a === 'mkcopy') { const n = ab.dataset.n; let ok = false; try { await navigator.clipboard.writeText(n); ok = true; } catch (e) { } if (!ok) { try { const t = document.createElement('textarea'); t.value = n; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e) { } }
@@ -5581,7 +5582,7 @@
       S.buyArm = null; S.buyQ = S.buyQ || []; let tot = 0; for (const x of need) { const seen = pr(x); tot += seen; if (!S.buyQ.some(o => o.id === x.id)) S.buyQ.push({ id: x.id, seen }); }
       S.setBuy = { name: st.name, n, pcs: t.pcs.map(x => ({ id: x.id, k: x.k })), t: Date.now() };
       log('🧩 สั่งเซ็ต ' + st.name + ' (' + n + ' ชิ้น): ' + (need.length ? 'ซื้อ ' + need.map(x => itName(x.id)).join(' + ') + ' ~' + tot.toLocaleString() + ' · มีแล้ว ' + (t.pcs.length - need.length) + ' ชิ้น ข้าม' : 'มีครบทุกชิ้นแล้ว') + ' → กลับค่ายไป' + (need.length ? 'ซื้อแล้ว' : '') + 'ใส่ให้'); ui();
-      if (!S.running && !S.busy) { S.abort = false; S.busy = true; try { await campCycle(need.length ? 'ซื้อของจากตลาด' : 'ใส่เซ็ต'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; ui(); } }
+      if (!S.running && !S.busy) { S.abort = false; S.busy = true; S.campStay = true; try { await campCycle(need.length ? 'ซื้อของจากตลาด' : 'ใส่เซ็ต'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; S.campStay = false; ui(); } }
       return; }
     if (a === 'mkset') { const i = +ab.dataset.i; S.mkOpen = S.mkOpen === i ? null : i; ui(); return; }
     if (a === 'vx') { const k = 'vx' + ab.dataset.vx; S[k] = !S[k]; ui(); return; }
@@ -5704,7 +5705,7 @@
         } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; ui(); }
       }
     }
-    if (a === 'camp') { if (S.busy) return; S.abort = false; S.busy = true; try { await campCycle('ทดสอบ'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; ui(); } }
+    if (a === 'camp') { if (S.busy) return; S.abort = false; S.busy = true; S.campStay = true; try { await campCycle('ทดสอบ'); } catch (e) { if (!(e && e.message === 'STOP')) log('ผิดพลาด: ' + (e && e.message)); } finally { S.busy = false; S.campStay = false; ui(); } }
   };
   // รับคลิกของแผงบอท/หน้าวางแผนที่ window ช่วงจับ (capture) ก่อนเกม · เกมมีตัวดักคลิกที่ document บางช่วงกินคลิกทิ้ง (เช่นหลังลากจอ) → ปุ่มบอทต้องกดซ้ำ
   window.addEventListener('click', e => {
