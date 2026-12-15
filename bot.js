@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.172';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.173';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1706,13 +1706,13 @@
     const ls = await mktListings('item:' + id); if (!ls) return { ok: false, msg: 'เปิดตลาดไม่ได้' }; if (!ls.length) return { ok: false, msg: 'ไม่มีคนวางขาย' };
     let tried = 0;
     for (const l of ls) { if (tried >= 3) break; if (maxPrice > 0 && l.price > maxPrice) return { ok: false, msg: 'ถูกสุด ' + l.price.toLocaleString() + ' เกินที่ตั้งไว้ ' + Math.round(maxPrice).toLocaleString() };
-      let rule = { ok: true, maxN: 1 }; try { rule = NC.CMarket.buyRule(l) || rule; } catch (e) { } if (!rule.ok || !(rule.maxN >= 1)) continue;
+      let rule = { ok: true, maxN: 1 }; try { rule = NC.CMarket.buyRule(l) || rule; } catch (e) { } if (!rule.ok || !(rule.maxN >= 1)) { let rj = ''; try { rj = JSON.stringify(rule).slice(0, 160); } catch (e) { } log('🛒 ' + itName(id) + ' รายการราคา ' + (+l.price).toLocaleString() + ' ซื้อไม่ได้ตามกฎตลาดของเกม ' + rj); continue; }   // v1.48.173: บอกเหตุผลที่ข้ามรายการ
       const gold = +readState().gold || 0; if (gold < l.price) return { ok: false, msg: 'เงินไม่พอ (มี ' + gold.toLocaleString() + ')' };
       tried++; const before = new Set(G.bag(p).map(c => c.u)), g0 = gold;
       try { W.send({ action: 'cmarket', kind: 'buy', listingId: l.id, count: 1 }); } catch (e) { return { ok: false, msg: 'ส่งคำสั่งไม่ได้' }; }
       const got = await waitFor(() => G.bag(p).find(c => c.id === id && !before.has(c.u)), 5000, 150);
       if (got) { const r = mktDayRec(); r.v += l.price; save(); log('🛒 ซื้อ ' + itName(id) + ' ' + l.price.toLocaleString() + ' เหรียญ (' + why + ')'); return { ok: true, price: l.price, u: got.u }; }
-      await sleep(400); if ((+readState().gold || 0) < g0 - 1) return { ok: false, msg: 'เงินหักแล้วแต่ยังไม่เห็นของ (ดูกระเป๋า/จดหมาย)' }; }
+      await sleep(400); const g1 = +readState().gold || 0; log('🛒 ' + itName(id) + ' ส่งคำสั่งซื้อราคา ' + (+l.price).toLocaleString() + ' แล้วแต่ของไม่เข้ากระเป๋าใน 5 วิ · เงิน ' + g0.toLocaleString() + ' → ' + g1.toLocaleString()); if (g1 < g0 - 1) return { ok: false, msg: 'เงินหักแล้วแต่ยังไม่เห็นของ (ดูกระเป๋า/จดหมาย)' }; }
     return { ok: false, msg: 'รายการที่ซื้อได้หมดแล้ว/โดนตัดหน้า' }; };
   // v1.48.164: ซื้อครบเซ็ต + ใส่ทีเดียว · S.setBuy = { name, n, pcs:[{id,k}], t } · ซื้อเฉพาะชิ้นที่ยังไม่มี (ที่สวม/กระเป๋า/คลัง ข้ามหมด) ผ่านคิวซื้อเดิม (S.buyQ · เพดานราคา +10%) แล้วใส่ครบทุกชิ้นของขั้นนั้น
   const ownLive = id => { const g = GM(), p = g && g.player, G = GR(); if (!p || !G || !id) return false; return Object.values(p.equip || {}).includes(id) || G.bag(p).some(c => c.id === id) || G.store(p).some(c => c.id === id); };
