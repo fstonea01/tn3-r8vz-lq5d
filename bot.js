@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.177';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.178';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1212,9 +1212,11 @@
     await closeAll();
     return d2 >= 90 ? 'ok' : money ? 'money' : 'fail';
   };
+  // ปุ่ม "เมนู" บนแถบบน: เกมใส่ป้ายตัวเลขต่อท้ายข้อความ ("เมนู\n3") จึงจับด้วยข้อความตรงตัวไม่ได้ · ใช้ข้อความ+ตัวเลขท้าย หรือ title="เมนู" (จุดเดียว ใช้ทุกที่)
+  const menuBtn = () => [...document.querySelectorAll('button')].find(b => /^เมนู(\s*\d+\+?)?$/.test(txt(b)) || (b.classList.contains('mi') && (b.getAttribute('title') || '') === 'เมนู')) || null;
   const openShop = async () => {
     await closeAll();
-    const mb = btn(document, /^เมนู$/); fire(mb);
+    const mb = menuBtn(); if (!mb) return null; fire(mb);
     const sb = await waitFor(() => [...document.querySelectorAll('button.mi')].find(b => /ร้านค้า/.test(txt(b))), 2500, 80); if (!sb) return null; fire(sb);
     return await waitFor(() => shopWin(), 4000);
   };
