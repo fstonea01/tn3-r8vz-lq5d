@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.178';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.179';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -5693,7 +5693,8 @@
         S.busy = true;
         try {
           { const rd = () => { const q = readState(); return q.w != null || q.dead; };   // ยังไม่เข้าเกม (หน้าเลือกตัวละคร/กำลังโหลด) → รอก่อน ไม่ทำขั้นตอนเริ่มต้นจากข้อมูลตัวละครจำลอง
-            if (!rd()) { log('เริ่มบอท: ยังไม่เข้าเกม → รอเข้าเกมก่อนค่อยเริ่ม'); S.status = 'รอเข้าเกม…'; ui(); const t0 = Date.now(); S.waitSince = t0; ui(); while (S.running && !S.abort && !rd() && Date.now() - t0 < 600000) await sleep(1000);
+            if (!rd()) { log('เริ่มบอท: ยังไม่เข้าเกม → รอเข้าเกมก่อนค่อยเริ่ม'); S.status = 'รอเข้าเกม…'; S.enterForce = true; S.enterN = 0; S.enterTry = 0; ui(); const t0 = Date.now(); S.waitSince = t0; ui(); while (S.running && !S.abort && !rd() && Date.now() - t0 < 600000) await sleep(1000);
+              S.enterForce = false;   // จบการรอ (เข้าเกมแล้ว/กดหยุด/หมดเวลา) → เลิกกดเข้าเล่นให้
               if (!S.running || S.abort) { S.busy = false; ui(); return; }
               if (!rd()) { log('รอเข้าเกมเกิน 10 นาที → ปล่อยให้รอบหลักรอต่อ'); S.busy = false; ui(); return; }
               S.waitSince = 0; await sleep(2500); log('เข้าเกมแล้ว → เริ่มทำงาน'); } }
@@ -5817,17 +5818,17 @@
       } catch (e) { } }, 1000); } }
   // v1.48.153: อยู่หน้าเลือกตัวละคร (บอทรันอยู่/รอเริ่มต่อหลังรีเฟรช) → กดปุ่ม "เข้าเล่น" ให้ เฉพาะเมื่อตัวละครที่เลือกค้างอยู่ (ชื่อในแผงขวา) ตรงกับตัวที่บอทจำไว้ · ไม่ล็อกอิน/ไม่พิมพ์อะไร · ลองซ้ำห่าง 15 วิ สูงสุด 6 ครั้งต่อการโหลดหน้า · ปิดด้วย cfg.autoEnter = false
   setInterval(() => { try {
-    if (cfg.autoEnter === false || !(S.running || S.resumeDone === false)) return;
-    const st = readState(); if (GM() && GM().player && st && st.w != null) return;   // เข้าเกมแล้ว
+    if (!S.enterForce && (cfg.autoEnter === false || !(S.running || S.resumeDone === false))) return;
+    const st = readState(); if (GM() && GM().player && st && st.w != null) { S.enterForce = false; return; }   // เข้าเกมแล้ว
     if (Date.now() - (S.enterTry || 0) < 15000 || (S.enterN || 0) >= 6) return;
-    const nm = (cfg.charName || '').trim(); if (!nm) return;
+    const nm = (cfg.charName || '').trim(); if (!nm && !S.enterForce) return;   // enterForce = ผู้ใช้กด "เริ่มบอท" เองที่หน้าเลือกตัวละคร → กดเข้าเล่นตัวที่เลือกอยู่ (ไม่เช็กชื่อ)
     const vis = e => e && e.getClientRects().length;
     let b = btn(document, /^เข้าเล่น$/); if (b && !vis(b)) b = null;
     if (!b) { const el = [...document.querySelectorAll('div,span,a')].find(x => !x.children.length && (x.textContent || '').trim() === 'เข้าเล่น' && vis(x)); if (el) b = el.closest('button,[role=button],a') || el; }
     if (!b) return;
     const sel = [...document.querySelectorAll('div,span,b,h1,h2,h3')].find(x => !x.children.length && (x.textContent || '').trim() === nm && vis(x) && x.getBoundingClientRect().left > innerWidth * 0.55 && !x.closest('#ncbot,#ncbot-side'));   // ชื่อตัวละครที่เลือกอยู่ (แผงด้านขวา)
-    if (!sel) { if (!S.enterSkipLog || Date.now() - S.enterSkipLog > 120000) { S.enterSkipLog = Date.now(); log('🎮 หน้าเลือกตัวละคร: ตัวที่เลือกค้างอยู่ไม่ใช่ ' + nm + ' → ไม่กดเข้าเล่นให้ (เลือกตัวเองแล้วกดเข้าเล่น)'); } return; }
-    S.enterTry = Date.now(); S.enterN = (S.enterN || 0) + 1; log('🎮 หน้าเลือกตัวละคร: กดเข้าเล่น (' + nm + ') ครั้งที่ ' + S.enterN); fire(b);
+    if (!sel && !S.enterForce) { if (!S.enterSkipLog || Date.now() - S.enterSkipLog > 120000) { S.enterSkipLog = Date.now(); log('🎮 หน้าเลือกตัวละคร: ตัวที่เลือกค้างอยู่ไม่ใช่ ' + nm + ' → ไม่กดเข้าเล่นให้ (เลือกตัวเองแล้วกดเข้าเล่น)'); } return; }
+    S.enterTry = Date.now(); S.enterN = (S.enterN || 0) + 1; log('🎮 หน้าเลือกตัวละคร: กดเข้าเล่น (' + (nm || 'ตัวที่เลือกอยู่') + ') ครั้งที่ ' + S.enterN + (S.enterForce ? ' · ตามที่กดเริ่มบอท' : '')); fire(b);
   } catch (e) { } }, 2000);
   // v1.48.154: ตรวจบอทเวอร์ชันใหม่ในโฟลเดอร์ (ผ่าน bridge.js ↔ bg.js) → ขึ้นแจ้งที่แดชบอร์ด · เปิด autoBotUpdate = กลับค่ายก่อนแล้วโหลดส่วนขยายใหม่+รีเฟรชหน้า (บอทเริ่มต่อเองด้วยระบบเริ่มต่อ)
   const verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 4; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
