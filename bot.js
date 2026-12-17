@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.179';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.180';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -151,8 +151,15 @@
     else log('ตายระหว่างฟาร์มที่ ' + nm + ' ครั้งที่ ' + r.d.length + '/' + N + ' (ใน ' + M + ' นาที)');
     save();
   };
+  // v1.48.180: อยู่หน้าเลือกตัวละคร (เกมหลุด/ถูกเตะ/เพิ่งรีเฟรช) แต่ข้อมูลตัวละครเก่ายังค้างใน game.player → เดิมบอทอ่านได้น้ำหนัก 53% เลยนึกว่าอยู่ในเกม: ขึ้น "กำลังฟาร์ม" ทั้งที่ยังอยู่หน้าเลือกตัว ไม่รอ/ไม่กดเข้าเล่นให้
+  // สัญญาณ (วัดจากเกมจริง): หน้าเลือกตัว = Online.status 'ready' ไม่มี playerId/matchId + มีปุ่ม "เข้าเล่น" ที่มองเห็น · ในเกม = status 'online' มี playerId+matchId และปุ่มหาย · ต้องครบทั้งสองอย่างถึงนับว่าอยู่หน้าเลือกตัว (กันพลาดตอนรีคอนเน็คสั้นๆ)
+  const inLobby = () => { try {
+    const o = window.NC && window.NC.Online; const st = o && o.enabled && o.getState && o.getState();
+    if (!st || st.playerId || st.matchId) return false;
+    return [...document.querySelectorAll('button')].some(b => /^เข้าเล่น$/.test((b.innerText || '').trim()) && b.getClientRects().length > 0);
+  } catch (e) { return false; } };
   const readState = () => {
-    const g = GM();
+    const g = inLobby() ? null : GM();   // หน้าเลือกตัวละคร = ยังไม่เข้าเกม (ไม่เชื่อข้อมูลตัวละครเก่าที่ค้าง)
     if (g) { const p = g.player, ld = p.load || {};
       const sz = { 'เล็ก': '', 'กลาง': 'M', 'ใหญ่': 'L' };
       const pot = (pre, size) => { const v = k => +p[pre + k] || 0; return size === 'รวม' ? v('') + v('M') + v('L') : (sz[size] != null ? v(sz[size]) : null); };
@@ -5819,7 +5826,7 @@
   // v1.48.153: อยู่หน้าเลือกตัวละคร (บอทรันอยู่/รอเริ่มต่อหลังรีเฟรช) → กดปุ่ม "เข้าเล่น" ให้ เฉพาะเมื่อตัวละครที่เลือกค้างอยู่ (ชื่อในแผงขวา) ตรงกับตัวที่บอทจำไว้ · ไม่ล็อกอิน/ไม่พิมพ์อะไร · ลองซ้ำห่าง 15 วิ สูงสุด 6 ครั้งต่อการโหลดหน้า · ปิดด้วย cfg.autoEnter = false
   setInterval(() => { try {
     if (!S.enterForce && (cfg.autoEnter === false || !(S.running || S.resumeDone === false))) return;
-    const st = readState(); if (GM() && GM().player && st && st.w != null) { S.enterForce = false; return; }   // เข้าเกมแล้ว
+    const st = readState(); if (!inLobby() && GM() && GM().player && st && st.w != null) { S.enterForce = false; return; }   // เข้าเกมแล้ว
     if (Date.now() - (S.enterTry || 0) < 15000 || (S.enterN || 0) >= 6) return;
     const nm = (cfg.charName || '').trim(); if (!nm && !S.enterForce) return;   // enterForce = ผู้ใช้กด "เริ่มบอท" เองที่หน้าเลือกตัวละคร → กดเข้าเล่นตัวที่เลือกอยู่ (ไม่เช็กชื่อ)
     const vis = e => e && e.getClientRects().length;
