@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.181';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.182';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -2098,6 +2098,14 @@
     await closeAll(); return all;
   };
   // เดินไปแมพที่วาร์ปไม่ได้ พร้อมเช็กเลือดแล้วกดยาแดง (ปุ่ม 1) ตลอดทาง
+  // v1.48.182: ตายระหว่างเดินไปแมพใหม่ → พักแมพปลายทางนั้น 2 ชม. (เดิมไม่นับ เลยเลือกแมพเดิมวนไปตายซ้ำ)
+  const travelDied = id => { try {
+    if (!id || id === cfg.campMap || id === 'camp') return;
+    const lv = heroLv(), now = Date.now(); cfg.danger = cfg.danger || {}; let r = cfg.danger[id];
+    if (!r || r.lv !== lv) r = cfg.danger[id] = { d: [], lv, strikes: 0, until: 0 };
+    if (!(r.until > now)) { r.strikes = Math.max(1, r.strikes || 0); r.until = now + 2 * 3600000; }
+    log('☠ เดินไป ' + (mapNameOf(id) || id) + ' ไม่รอด → พักแมพนั้น 2 ชม. (ไม่ลองซ้ำ)'); save();
+  } catch (e) { } };
   const travel = async id => {
     if (cfg.walkMaps !== false) { await stageWarp(id); if (readState().dead) return 'dead'; }   // v1.48.89: เดินไกล → วาร์ปไปแมพที่เคยไปใกล้เป้าหมายก่อน (ทุกจุดที่เรียกเดินใช้ร่วมกัน)
     const T = window.NC && NC.Travel, g0 = GM();
@@ -2105,16 +2113,32 @@
       await closeAll();
       const go = () => { try { return T.go(GM(), { map: id, x: 0, y: 0, r: 1e9, name: NC.MAPS[id].name, done: () => {} }); } catch (e) { return false; } };
       if (!go()) { log('เดิน: สั่งเดินไม่ได้ (ตายอยู่?)'); return readState().dead ? 'dead' : false; }
-      const t0 = Date.now(), maxMs = Math.max(30, cfg.walkMax || 300) * 1000; let lastDrink = 0, drinks = 0, minHp = 100, lastWarp = 0, reGo = 0;
+      const t0 = Date.now(), maxMs = Math.max(30, cfg.walkMax || 300) * 1000; let lastDrink = 0, drinks = 0, minHp = 100, lastWarp = 0, reGo = 0, drinkT = [];
       log('เดินไปแมพ ' + (mapNameOf(id) || id) + ' (กินยาแดงเมื่อ HP < ' + cfg.hpPct + '%)');
       while (Date.now() - t0 < maxMs) {
         S.walkAt = Date.now();   // บอกฮุกแดชว่าบอทกำลังเดินอยู่
         if (S.abort) { try { if (T.on) T.stop('abort'); } catch (e) {} log('เดิน: หยุดตามคำสั่ง'); return false; }
         if ((S.userAct || 0) > t0 + 300) { try { if (T.on) T.stop('user'); } catch (e) {} log('เดิน: คุณกดควบคุมเกมเอง → บอทหยุดเดินให้ (ไม่แย่งควบคุม)'); return false; }
-        if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); return 'dead'; }
+        if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); travelDied(id); return 'dead'; }
         if (gameMap() === id) { try { if (T.on) T.stop('arrived'); } catch (e) {} log('ถึงแล้ว (กินยา ' + drinks + ' ครั้ง, HP ต่ำสุด ' + Math.round(minHp) + '%)'); return true; }
         const v = readVitals();
-        if (v.hp && v.hp.max) { const pct = v.hp.v / v.hp.max * 100; minHp = Math.min(minHp, pct); if (pct < cfg.hpPct && Date.now() - lastDrink > 1500) { key('1', 'Digit1'); lastDrink = Date.now(); drinks++; } }
+        if (v.hp && v.hp.max) { const pct = v.hp.v / v.hp.max * 100; minHp = Math.min(minHp, pct); if (pct < cfg.hpPct && Date.now() - lastDrink > 1500) { key('1', 'Digit1'); lastDrink = Date.now(); drinks++; drinkT.push(lastDrink); }
+          // v1.48.182: โดนรุมหนัก (กินยา ≥4 ครั้งใน 10 วิ และ HP < 50%) → เลิกเดิน วาร์ปกลับค่ายทันที ไม่ยืนตาย
+          drinkT = drinkT.filter(t => Date.now() - t < 10000);
+          if (drinkT.length >= 4 && pct < 50) {
+            try { if (T.on) T.stop('bail'); } catch (e) { }
+            log('⚠ โดนรุมหนัก (กินยา ' + drinkT.length + ' ครั้งใน 10 วิ · HP ' + Math.round(pct) + '%) → เลิกเดินไป ' + (mapNameOf(id) || id) + ' · วาร์ปกลับค่าย'); travelDied(id);
+            const cm = cfg.campMap || 'camp', tb = Date.now(); let lw = 0;
+            while (Date.now() - tb < 12000) {
+              if (readState().dead) { log('ตายระหว่างถอย (กินยา ' + drinks + ' ครั้ง)'); return 'dead'; }
+              if (gameMap() === cm) { log('ถอยกลับค่ายได้ (กินยา ' + drinks + ' ครั้ง)'); return false; }
+              const v2 = readVitals(); if (v2.hp && v2.hp.max && v2.hp.v / v2.hp.max * 100 < cfg.hpPct && Date.now() - lastDrink > 1500) { key('1', 'Digit1'); lastDrink = Date.now(); drinks++; }
+              if (Date.now() - lw > 1600) { lw = Date.now(); try { NC.Econ.warp(GM(), cm, { auto: true }); } catch (e) { } }
+              await sleep(300);
+            }
+            log('ถอยกลับค่ายไม่ทัน → ปล่อยให้รอบหลักจัดการ'); return false;
+          }
+        }
         if (Date.now() - lastWarp > 5000) {   // ระหว่างเดิน: ถ้าแมพเป้าหมายวาร์ปได้แล้ว วาร์ปเลย
           lastWarp = Date.now(); const vis = visitedMaps();
           if (vis && vis[id] && NC.Econ && NC.Econ.warp) { let a = null; try { a = NC.Econ.warp(GM(), id, { auto: true }); } catch (e) {} if (a && await waitFor(() => gameMap() === id || readState().dead, 6000, 60) && gameMap() === id) { log('เดินอยู่ แต่วาร์ปได้แล้ว → ถึง ' + (mapNameOf(id) || id) + ' (กินยา ' + drinks + ' ครั้ง)'); return true; } }
@@ -2143,7 +2167,7 @@
     let lastDrink = 0, drinks = 0, lastChk = Date.now(), lastRe = Date.now(), minHp = 100, noHp = 0;
     log('เดินไปแมพ ' + id + ' (กินยาแดงเมื่อ HP < ' + cfg.hpPct + '%)');
     while (Date.now() - t0 < maxMs) {
-      if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); return 'dead'; }
+      if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); travelDied(id); return 'dead'; }
       const v = readVitals();
       if (v.hp && v.hp.max) {
         const pct = v.hp.v / v.hp.max * 100; minHp = Math.min(minHp, pct);
@@ -3616,7 +3640,7 @@
     const vis = visitedMaps() || {}, okLv = id => lvOk(mapLvRange(id)) && mineOk(id);
     const safeRoute = id => { let bestR = null; try { for (const st of new Set(['camp', ...Object.keys(vis)])) { const pth = NC.MapRoute && NC.MapRoute.pathTo ? NC.MapRoute.pathTo(st, id) : null; if (!pth || (bestR && pth.length >= bestR.path.length)) continue; if (pth.slice(0, -1).every(okLv)) bestR = { from: st, path: pth }; } } catch (e) {} return bestR; };
     for (const x of rows) if (x.seen === false && cfg.walkMaps && x.lv && safe(x)) { const r = safeRoute(x.id); if (r) { x.via = r.from; x.hops = r.path.length - 1; } else x.noRoute = true; }
-    const why = x => !mineOk(x.id) ? (isQuarry(x.id) ? 'เหมืองหิน (ไม่มีมอน · ต้องเลือกห้องขุด)' : 'เหมืองขุดแร่ (ต้องขุดแร่ Lv' + mineNeed(x.id) + ' มี ' + myMine + ')') : !x.lv ? 'ไม่มีมอน' : !safe(x) ? 'มอนเกิน Lv' + (myLv + lim) : x.seen === false && !x.via ? (x.noRoute ? 'ทางเดินผ่านแมพมอนแรง' : 'ยังไม่เคยไป (ปิดเดินไว้)') : x.verdict === 'hard' ? 'อาชีพเราลำบาก' : isBad(x.id) ? 'เพิ่งตายที่นี่' : '';
+    const why = x => !mineOk(x.id) ? (isQuarry(x.id) ? 'เหมืองหิน (ไม่มีมอน · ต้องเลือกห้องขุด)' : 'เหมืองขุดแร่ (ต้องขุดแร่ Lv' + mineNeed(x.id) + ' มี ' + myMine + ')') : !x.lv ? 'ไม่มีมอน' : !safe(x) ? 'มอนเกิน Lv' + (myLv + lim) : x.seen === false && !x.via ? (x.noRoute ? 'ทางเดินผ่านแมพมอนแรง' : 'ยังไม่เคยไป (ปิดเดินไว้)') : x.verdict === 'hard' ? 'อาชีพเราลำบาก' : isBad(x.id) ? ((S.bossBad && S.bossBad[x.id] && S.bossBad[x.id].end > Date.now() && !(((cfg.danger || {})[x.id] || {}).until > Date.now())) ? 'มีบอส (พักแมพ)' : 'เพิ่งตายที่นี่') : '';
     rows.forEach(x => { x.why = why(x); });
     /* v1.47.258: ด่านกรองร่วมทุกโหมด · เลเวลต่ำเกิน (EXP% ต่ำกว่าเกณฑ์) ตัดก่อนจัดอันดับ · ตัดจนไม่เหลือสักแมพ → ไม่ใช้ด่านนี้ */
     const mnE = +cfg.minExp || 0; C.minExp = mnE;
@@ -3738,6 +3762,8 @@
     if (rows.some(x => x.seen) && cfg.mapList) { let ch = false; for (const m of cfg.mapList) { const r = rows.find(x => x.id === m.id); if (r && r.seen && !m.seen) { m.seen = true; ch = true; } } if (ch) save(); }
     if (cfg.elRank) { const A = myAtk(); if (A) await DPS.wait(A, 6000); }   // รอคำนวณเวลาฆ่าครบทุกแมพก่อน (ปกติ 1-2 วิ)
     const cands = scoreMaps(rows, C);   // ตัวเดียวกับที่ตัวแนะนำแมพใช้
+    // v1.48.182: หนีบอส = ไปเฉพาะแมพที่เคยไปแล้ว (วาร์ปถึงเลย) · ไม่เสี่ยงเดินไปแมพที่ไม่เคยเข้า (เดิมเดินไป Elite Zone ตายซ้ำ)
+    if (Date.now() - (S.fleeSafe || 0) < 120000) { const v0 = visitedMaps(), vv = v0 && Object.keys(v0).length ? v0 : null, bad0 = cands.length; for (let i = cands.length - 1; i >= 0; i--) { const x = cands[i]; if (x.via || x.seen === false || (vv && !vv[x.id] && x.id !== cfg.campMap && x.id !== 'camp')) cands.splice(i, 1); } if (cands.length < bad0) log('👑 หนีบอส: ข้ามแมพที่ยังไม่เคยไป ' + (bad0 - cands.length) + ' แมพ (ไม่เสี่ยงเดินไปตาย)'); }
     log('ตรวจแมพ (' + src + ', Lv' + myLv + ', ' + rows.length + ' แมพ → ใช้ได้ ' + cands.length + '): ' + (cands.slice(0, 5).map(x => x.name + ' EXP' + x.exp + '% ' + x.jf + (x.el != null ? ' ธาตุ×' + x.el.toFixed(2) : '') + (x.kpm ? ' ฆ่า' + fmtK(x.kpm) + '/นาที' : '') + (x.via ? ' (เดิน ' + x.hops + ' แมพ)' : '')).join(' | ') || '-'));
     const skipped = rows.filter(x => x.why).slice(0, 3); if (skipped.length && (!cands.length || skipped[0].val > cands[0].val)) log('ตรวจแมพ: ที่ดีกว่าแต่ข้าม → ' + skipped.map(x => x.name + ' (' + x.why + ')').join(' | '));
     let best = cands[0];
@@ -4216,7 +4242,7 @@
       if (S.huntFlee && (cfg.bossMode !== 'hunt' || !bossHere())) S.huntFlee = null;   // v1.48.65: ตายตอนล่า → หนี: บอสหมดเวลา/เราออกจากแมพนั้นแล้ว = จบ
       if ((cfg.bossMode === 'flee' || (cfg.bossMode === 'hunt' && S.huntFlee)) && !s.dead && !inCampHud()) {   // 👑 บอสเกิดในแมพที่ฟาร์ม + เข้าเงื่อนไขหนี → พักแมพนี้ถึงบอสหมดเวลา แล้วย้ายแมพ/กลับค่าย
         const bh = bossHere() || (S.huntFlee ? null : (bossAlive() || bossBarOnly())), bw = bh && (S.huntFlee ? 'ตายเพราะล่าบอสล้มเหลว' : (cfg.bossFleeIf === 'spawn' || bossBar()) && bossFleeWhy(bh));   // v1.48.44: ต้องเห็นแถบ HP บอสในเกมก่อน (บอสอยู่ตรงนี้จริง) ถึงจะนับว่าเข้าเงื่อนไขหนี
-        if (bw && Date.now() - (S.bossFleeAt || 0) > 30000) { S.bossFleeAt = Date.now(); const mp = gameMap(); S.bad[mp] = Math.max(S.bad[mp] || 0, bh.end - 3600000); (S.bossBad = S.bossBad || {})[mp] = { end: bh.end, name: bossName(bh), bk: bh.boss, why: bw }; bossMark();
+        if (bw && Date.now() - (S.bossFleeAt || 0) > 30000) { S.bossFleeAt = Date.now(); S.fleeSafe = Date.now(); const mp = gameMap(); S.bad[mp] = Math.max(S.bad[mp] || 0, bh.end - 3600000); (S.bossBad = S.bossBad || {})[mp] = { end: bh.end, name: bossName(bh), bk: bh.boss, why: bw }; bossMark();
           log('👑 เจอ ' + bossName(bh) + ' ในแมพนี้ (' + (mapNameOf(mp) || mp) + ') → หนี (' + bw + ') · พักแมพนี้อีก ' + mmss(bh.end - Date.now()) + ' นาที' + (() => { const st = +bh.start; return st > 1e12 && st < Date.now() + 5000 ? ' · บอสเกิดมาแล้ว ' + Math.max(0, Math.round((Date.now() - st) / 1000)) + ' วิ' + (BOSS.at ? ' · ดึงรายการล่าสุด ' + Math.round((Date.now() - BOSS.at) / 1000) + ' วิก่อน' : '') : ''; })()); S.status = '👑 หนีบอส'; ui();
           if (AM()) { try { await mapSwitch(); } catch (er) { if (er && er.message === 'STOP') throw er; log('หนีบอส: ผิดพลาด ' + (er && er.message)); } return; }
           if (cfg.bossManual === 'auto') {   // เลือกแมพเอง + ตั้ง "ย้ายไปแมพที่แนะนำอัตโนมัติ": ใช้ตัวเลือกแมพอัตโนมัติ (แมพนี้ถูกพักแล้ว) · บอสหมดแล้วกลับแมพเดิม
@@ -5689,7 +5715,7 @@
       try { syncChar(); } catch (e) {}
       if (Date.now() - (S.runClickAt || 0) < 700) return;   // กันกดซ้ำเร็วๆ แล้วสลับเริ่ม/หยุดกลับไปมา
       S.runClickAt = Date.now(); log('กดปุ่ม: ' + (S.running ? 'หยุด' : 'เริ่ม') + 'บอท');
-      S.running = !S.running; S.status = S.running ? 'เริ่มทำงาน' : 'หยุด'; if (S.running) { S.runAt = Date.now(); S.runDeaths = 0; S.lastRun = 0; } else if (S.runAt) S.lastRun = Date.now() - S.runAt; log(S.running ? 'เริ่มบอท' : 'หยุดบอท (รันไป ' + hms(S.lastRun) + ' · ตาย ' + (S.runDeaths || 0) + ' ครั้ง)');
+      S.running = !S.running; S.status = S.running ? 'เริ่มทำงาน' : 'หยุด'; if (S.running) { S.runAt = Date.now(); S.runDeaths = 0; S.lastRun = 0; S.deaths = []; } else if (S.runAt) S.lastRun = Date.now() - S.runAt; log(S.running ? 'เริ่มบอท' : 'หยุดบอท (รันไป ' + hms(S.lastRun) + ' · ตาย ' + (S.runDeaths || 0) + ' ครั้ง)');
       if (!S.running) { S.abort = true; if (S.st) { const v = curVals(); S.st.stop = v; } try { bossBackNow(); } catch (e) { } ui(); return; }   // ถ้างานเดิมยังค้างแล้วเขียนค่าทับ ตัวเช็ก 10 วิ (ตอนหยุด) คืนให้อีกรอบ
       if (!S.st) stReset(); else { const v = curVals(); if (v && S.st.stop && S.st.g0 != null) { S.st.off.g += v.g - S.st.stop.g; S.st.off.e += v.e - S.st.stop.e; S.st.off.j += v.j - S.st.stop.j; } S.st.last = Date.now(); }
       ui();
