@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.184';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.185';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -72,9 +72,19 @@
   const isMarketWin = w => !!w && /ชั้นของฉัน|ของฉันในตลาดกลาง|วางขายบนชั้นของลุง/.test(w.innerText || '');
   const shopWin = () => wins().find(w => w.getClientRects().length > 0 && /ลุงโกโก้/.test(w.innerText || '') && !isMarketWin(w)) || null;
   const btn = (root, re) => [...(root || document).querySelectorAll('button')].find(b => re.test(txt(b)));
+  // v1.48.185: ล็อกเก็บได้ 400 บรรทัด · ข้อความถี่ๆ (พบบอส/ขนาดข้อมูล/ความหน่วง) เก็บแค่ 20 บรรทัดล่าสุด ไม่ให้ดันบรรทัดสำคัญ (ตาย/หยุด/หนีบอส/กดเข้าเล่น) ทิ้ง · จดลงเครื่องไว้ รีเฟรชหน้าแล้วยังอยู่ (ไม่เกิน 12 ชม.)
+  const LOG_NOISE = /^\d\d:\d\d(?::\d\d)? (?:👑 (?:พบบอส|ดึงข้อมูลบอส)|🧮|🐢)/, LOG_KEY = 'ncbot_log_v1';
+  let logSaveT = 0;
+  const logSaveNow = () => { try { localStorage.setItem(LOG_KEY, JSON.stringify({ t: Date.now(), l: S.log.slice(0, 400) })); } catch (e) { } };
+  const logSave = () => { if (logSaveT) return; logSaveT = setTimeout(() => { logSaveT = 0; logSaveNow(); }, 2000); };
+  try { const o = JSON.parse(localStorage.getItem(LOG_KEY) || 'null'); if (o && Array.isArray(o.l) && o.l.length && Date.now() - o.t < 12 * 3600000) { S.log = o.l.filter(x => typeof x === 'string').slice(0, 400); S.log.unshift(new Date().toTimeString().slice(0, 5) + ' 📜 เปิดหน้าเกมใหม่ · ด้านล่างคือล็อกก่อนหน้านี้ ' + S.log.length + ' บรรทัด'); } } catch (e) { }
+  try { window.addEventListener('pagehide', logSaveNow); } catch (e) { }
   const log = m => {
     const t = new Date().toTimeString().slice(0, 5);
-    S.log.unshift(t + ' ' + m); S.log.length = Math.min(S.log.length, 150); ui();
+    S.log.unshift(t + ' ' + m);
+    if (LOG_NOISE.test(S.log[0])) { let n = 0; for (let i = 0; i < S.log.length; i++) if (LOG_NOISE.test(S.log[i]) && ++n > 20) { S.log.splice(i, 1); i--; } }
+    if (S.log.length > 400) S.log.length = 400;
+    logSave(); ui();
   };
   const closeAll = async () => {
     for (let i = 0; i < 3; i++) {
@@ -154,10 +164,18 @@
   };
   // v1.48.180: อยู่หน้าเลือกตัวละคร (เกมหลุด/ถูกเตะ/เพิ่งรีเฟรช) แต่ข้อมูลตัวละครเก่ายังค้างใน game.player → เดิมบอทอ่านได้น้ำหนัก 53% เลยนึกว่าอยู่ในเกม: ขึ้น "กำลังฟาร์ม" ทั้งที่ยังอยู่หน้าเลือกตัว ไม่รอ/ไม่กดเข้าเล่นให้
   // สัญญาณ (วัดจากเกมจริง): หน้าเลือกตัว = Online.status 'ready' ไม่มี playerId/matchId + มีปุ่ม "เข้าเล่น" ที่มองเห็น · ในเกม = status 'online' มี playerId+matchId และปุ่มหาย · ต้องครบทั้งสองอย่างถึงนับว่าอยู่หน้าเลือกตัว (กันพลาดตอนรีคอนเน็คสั้นๆ)
-  const inLobby = () => { try {
+  // v1.48.185: โดนเตะ (ยืนนิ่งในค่ายเกิน 15 นาที) → หน้าเลือกตัวละครแต่เกมขึ้น status 'error' และยัง "มี playerId ค้าง" (วัดจากเกมจริง) → เดิมนึกว่ายังอยู่ในเกม ไม่กดเข้าเล่น/ไม่รีเฟรช/กดเริ่มไม่ได้
+  // ตอนนี้: ปุ่ม "เข้าเล่น" ขึ้น + ไม่มี matchId + status ไม่ใช่ 'online' = หน้าเลือกตัวละคร · ถ้ามี playerId ค้างต้องเป็นแบบนี้ต่อเนื่อง 20 วิ (กันรีคอนเน็คสั้นๆ) · ไม่มี playerId = ทันที (เหมือนเดิม)
+  let LOBBY_T = 0;
+  const lobbyRaw = () => { try {
     const o = window.NC && window.NC.Online; const st = o && o.enabled && o.getState && o.getState();
-    if (!st || st.playerId || st.matchId) return false;
+    if (!st || st.matchId || st.status === 'online') return false;
     return [...document.querySelectorAll('button')].some(b => /^เข้าเล่น$/.test((b.innerText || '').trim()) && b.getClientRects().length > 0);
+  } catch (e) { return false; } };
+  const inLobby = () => { try {
+    if (!lobbyRaw()) { LOBBY_T = 0; return false; }
+    if (!window.NC.Online.getState().playerId) return true;
+    if (!LOBBY_T) LOBBY_T = Date.now(); return Date.now() - LOBBY_T >= 20000;
   } catch (e) { return false; } };
   const readState = () => {
     const g = inLobby() ? null : GM();   // หน้าเลือกตัวละคร = ยังไม่เข้าเกม (ไม่เชื่อข้อมูลตัวละครเก่าที่ค้าง)
@@ -5794,7 +5812,7 @@
   };
   root.addEventListener('change', onChange); sp.addEventListener('change', onChange);
   root.addEventListener('focusout', () => setTimeout(ui, 150)); sp.addEventListener('focusout', () => setTimeout(ui, 150));
-  window.__ncBot = { BOSS, DG, DGR, dgRingEnsure, PC, WD: wdState, stageWarp, logGet: () => S.log, FAST, dbgOn: () => (DBGX = {}), dbgGet: () => DBGX, planCompare, leafPaths, selfTest, freeResetPass, planPhases, pickBar, planBuilds, pathLv, aoeCap, resetCheck, evalCtx: (...a) => DPS.evalCtx(...a), skBest, planRun, planPath, planScore, planMids, baseWeapons, skAuto, shopWin, buyPots, mkPass, mkPlan, sellMatsDirect, mktBuyPass, wearSetPass, ownLive, mktBuyOne, sellSeeds, matPut, matTake, bkkDay, pickAllMobs, sellKits, MS, measSum, DPS, elOf, myAtk, scanAllMaps, readVitals, mapSwitch, recMaps, fltVerdict, fltKeep, fltCount, travel, stReset, stSample, parseXp, cfg, S, tick, warp, campCycle, readState, here, doSell, doBrew, doRepair, readDur, autoEquip, keepPass, valScan, gearPlan, mktScan, huntCheck, applyLowPower };
+  window.__ncBot = { BOSS, DG, DGR, dgRingEnsure, PC, WD: wdState, stageWarp, logGet: () => S.log, logAdd: log, FAST, dbgOn: () => (DBGX = {}), dbgGet: () => DBGX, planCompare, leafPaths, selfTest, freeResetPass, planPhases, pickBar, planBuilds, pathLv, aoeCap, resetCheck, evalCtx: (...a) => DPS.evalCtx(...a), skBest, planRun, planPath, planScore, planMids, baseWeapons, skAuto, shopWin, buyPots, mkPass, mkPlan, sellMatsDirect, mktBuyPass, wearSetPass, ownLive, mktBuyOne, sellSeeds, matPut, matTake, bkkDay, pickAllMobs, sellKits, MS, measSum, DPS, elOf, myAtk, scanAllMaps, readVitals, mapSwitch, recMaps, fltVerdict, fltKeep, fltCount, travel, stReset, stSample, parseXp, cfg, S, tick, warp, campCycle, readState, here, doSell, doBrew, doRepair, readDur, autoEquip, keepPass, valScan, gearPlan, mktScan, huntCheck, applyLowPower };
   { const dT = setInterval(() => { if (!(window.NC && NC.MAPS && GM())) return; clearInterval(dT); const ml = cfg.mapList || [];   // รายชื่อแมพที่โหลดไว้ก่อนเวอร์ชันนี้ไม่มีชั้นดัน → เติมให้เองไม่ต้องกดโหลดใหม่
       if (cfg.mapListD !== 4) { const L = buildMapList(); if (L) { cfg.mapList = L; cfg.mapListD = 4; save(); log('อัปเดตรายชื่อแมพจากข้อมูลเกม: ' + L.length + ' แมพ (ชั้นดัน/เหมือง ' + L.filter(x => x.d).length + ' ชั้น)'); ui(); }
         else if (ml.length && cfg.mapListD !== 2) { cfg.mapList = withDungeons(ml); cfg.mapListD = 2; save(); ui(); } } }, 2000); setTimeout(() => clearInterval(dT), 120000); }
@@ -5828,7 +5846,10 @@
   // v1.48.153: อยู่หน้าเลือกตัวละคร (บอทรันอยู่/รอเริ่มต่อหลังรีเฟรช) → กดปุ่ม "เข้าเล่น" ให้ เฉพาะเมื่อตัวละครที่เลือกค้างอยู่ (ชื่อในแผงขวา) ตรงกับตัวที่บอทจำไว้ · ไม่ล็อกอิน/ไม่พิมพ์อะไร · ลองซ้ำห่าง 15 วิ สูงสุด 6 ครั้งต่อการโหลดหน้า · ปิดด้วย cfg.autoEnter = false
   setInterval(() => { try {
     if (!S.enterForce && (cfg.autoEnter === false || !(S.running || S.resumeDone === false))) return;
-    const st = readState(); if (!inLobby() && GM() && GM().player && st && st.w != null) { S.enterForce = false; return; }   // เข้าเกมแล้ว
+    const lb = S.enterForce ? lobbyRaw() : inLobby(), os = (() => { try { return NC.Online.getState() || {}; } catch (e) { return {}; } })();   // กดเริ่มเองที่หน้าเลือกตัว (enterForce) → ไม่รอ 20 วิ
+    if (!lb) { S._lobbyLog = 0; if (os.matchId) S.enterN = 0; }   // เข้าเกมจริง (มี matchId) → เริ่มนับครั้งกดเข้าเล่นใหม่
+    const st = readState(); if (!lb && GM() && GM().player && st && st.w != null) { S.enterForce = false; return; }   // เข้าเกมแล้ว
+    if (lb && !S._lobbyLog) { S._lobbyLog = Date.now(); log('🚪 อยู่หน้าเลือกตัวละคร (เกมหลุด/ถูกเตะ · สถานะเกม ' + (os.status || '-') + ')' + (S.running ? ' → รอกดเข้าเล่นให้' : '')); }
     if (Date.now() - (S.enterTry || 0) < 15000 || (S.enterN || 0) >= 6) return;
     const nm = (cfg.charName || '').trim(); if (!nm && !S.enterForce) return;   // enterForce = ผู้ใช้กด "เริ่มบอท" เองที่หน้าเลือกตัวละคร → กดเข้าเล่นตัวที่เลือกอยู่ (ไม่เช็กชื่อ)
     const vis = e => e && e.getClientRects().length;
