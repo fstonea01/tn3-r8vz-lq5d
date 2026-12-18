@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.185';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.186';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -3940,6 +3940,8 @@
   const bossOn = b => { try { const g = GM() || NC.game, E = (g && g.enemies) || []; return E.some(e => e && e.online && !(e.hp <= 0) && e.stype && (e.stype === b.boss || bossForm1(e.stype) === b.boss)); } catch (e) { return false; } };   // ตัวบอสอยู่ในห้องที่ยืนจริง (มอนจากเซิร์ฟ e.stype)
   /* v1.48.39 ไม่ใช้ "ย่าน": บอสที่ระบุแมพ = แมพนั้นเป๊ะ · บอสแบบย่าน = เช็กเมื่อไปถึงแมพนั้นจริง (เห็นตัวบอสในห้อง) */
   const bossHere = () => { const gm = gameMap(), now = Date.now(); return gm && BOSS.list ? BOSS.list.find(b => b.live && b.end > now && !bossDown(b) && (bossMapId(b) ? bossMapId(b) === gm || bossOn(b) : bossOn(b))) || null : null; };
+  // v1.48.186: ตัดสินใจ "หนีบอส" จากตัวบอสที่อยู่ในห้องที่ยืนจริงเท่านั้น (มอนจากเซิร์ฟ) · ไม่หนีจากรายการ/ประกาศรากสิงที่บอกแค่ว่าบอสอยู่แมพนี้ (ออร์ลาอยู่จุดละ ~1 นาทีแล้วย้าย → เดิมหนีไปตายระหว่างเดิน)
+  const bossSeen = () => { const gm = gameMap(), now = Date.now(); return gm && BOSS.list ? BOSS.list.find(b => b.live && b.end > now && !bossDown(b) && bossOn(b)) || null : null; };
   /* v1.48.39 แมพที่บอสอยู่ตอนนี้: ระบุแมพ (ข้อมูลรอบแข่งล่า) · ประกาศรากสิง (rootBoss mapId) · เห็นตัวในห้องที่ยืน · ที่เหลือ = ยังไม่รู้แมพ (unk) */
   const bossLoc = scope => { const now = Date.now(), out = {}, unk = []; scope = scope || cfg.bossScope || 'ch'; for (const b of (BOSS.list || [])) { if (!b.live || !(b.end > now)) continue; const dn = bossDown(b); if (dn && scope !== 'all') continue; let id = bossMapId(b), how = 'ระบุแมพ'; const r = BOSS.rb && BOSS.rb[b.boss];
       if (!id && r && !r.fake && r.mapId && r.out !== false && now - r.at < 45 * 60000) { id = r.mapId; how = 'ประกาศ' + (r.zone ? ' · ' + r.zone : ''); }
@@ -4234,7 +4236,7 @@
           if (!inCampHud() && gameMap() !== cfg.farmMap) { S.status = 'กลับแมพฟาร์มเดิม'; if (await goFarm(cfg.farmMap)) await ensureAuto(); return; } } }
       if (S.huntFlee && (cfg.bossMode !== 'hunt' || !bossHere())) S.huntFlee = null;   // v1.48.65: ตายตอนล่า → หนี: บอสหมดเวลา/เราออกจากแมพนั้นแล้ว = จบ
       if ((cfg.bossMode === 'flee' || (cfg.bossMode === 'hunt' && S.huntFlee)) && !s.dead && !inCampHud()) {   // 👑 บอสเกิดในแมพที่ฟาร์ม + เข้าเงื่อนไขหนี → พักแมพนี้ถึงบอสหมดเวลา แล้วย้ายแมพ/กลับค่าย
-        const bh = bossHere() || (S.huntFlee ? null : (bossAlive() || bossBarOnly())), bw = bh && (S.huntFlee ? 'ตายเพราะล่าบอสล้มเหลว' : (cfg.bossFleeIf === 'spawn' || bossBar()) && bossFleeWhy(bh));   // v1.48.44: ต้องเห็นแถบ HP บอสในเกมก่อน (บอสอยู่ตรงนี้จริง) ถึงจะนับว่าเข้าเงื่อนไขหนี
+        const bh = (S.huntFlee ? bossHere() : bossSeen()) || (S.huntFlee ? null : (bossAlive() || bossBarOnly())), bw = bh && (S.huntFlee ? 'ตายเพราะล่าบอสล้มเหลว' : (cfg.bossFleeIf === 'spawn' || bossBar()) && bossFleeWhy(bh));   // v1.48.44: ต้องเห็นแถบ HP บอสในเกมก่อน (บอสอยู่ตรงนี้จริง) ถึงจะนับว่าเข้าเงื่อนไขหนี
         if (bw && Date.now() - (S.bossFleeAt || 0) > 30000) { S.bossFleeAt = Date.now(); const mp = gameMap(); S.bad[mp] = Math.max(S.bad[mp] || 0, bh.end - 3600000); (S.bossBad = S.bossBad || {})[mp] = { end: bh.end, name: bossName(bh), bk: bh.boss, why: bw }; bossMark();
           log('👑 เจอ ' + bossName(bh) + ' ในแมพนี้ (' + (mapNameOf(mp) || mp) + ') → หนี (' + bw + ') · พักแมพนี้อีก ' + mmss(bh.end - Date.now()) + ' นาที' + (() => { const st = +bh.start; return st > 1e12 && st < Date.now() + 5000 ? ' · บอสเกิดมาแล้ว ' + Math.max(0, Math.round((Date.now() - st) / 1000)) + ' วิ' + (BOSS.at ? ' · ดึงรายการล่าสุด ' + Math.round((Date.now() - BOSS.at) / 1000) + ' วิก่อน' : '') : ''; })()); S.status = '👑 หนีบอส'; ui();
           if (AM()) { try { await mapSwitch(); } catch (er) { if (er && er.message === 'STOP') throw er; log('หนีบอส: ผิดพลาด ' + (er && er.message)); } return; }
