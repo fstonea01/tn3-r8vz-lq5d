@@ -24,13 +24,15 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.189';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.190';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
     return '<div title="' + String(msg).replace(/[<>"&]/g, '') + '" style="margin:6px 0 10px;padding:7px 10px;border-radius:10px;border:1px dashed #ffb02088;background:#ffb02012;color:#ffd27a;font-size:14px">⚠ ส่วนนี้ใช้ไม่ได้ชั่วคราว (' + name + ') · ส่วนอื่นยังทำงานปกติ</div>'; } };
   for (const g of ['weapon', 'hat', 'top', 'pants', 'cape', 'shield', 'acc', 'glasses']) Object.assign(DEF, { ['fltR_' + g]: g === 'weapon' ? 4 : 2, ['fltS_' + g]: 90, ['fltL_' + g]: 'top', ['fltG_' + g]: '0', ['fltM_' + g]: 'or' });   // v1.48.109 ตัวกรองเก็บอุปกรณ์ตั้งแยกต่อประเภท: R=ออปชันกี่แถว (0=ไม่ใช้) · S=คะแนนชิ้น (0=ไม่ใช้) · L=โชคท็อป · G=เกรด · K=ระดับ
   let cfg = Object.assign({}, DEF, (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } })());
+  if (!cfg.fwoMig) { cfg.fwoMig = 1; cfg.fleeWarpOnly = true; }   // v1.48.190: v1.48.188 บันทึกค่า false ลงเครื่องไว้แล้ว (ค่าเริ่มต้นเดิมปิด) → บังคับเปิดครั้งเดียว · หลังจากนี้ใครปิดเองก็คงตามนั้น
+  if (!cfg.fwoMig) { cfg.fwoMig = 1; cfg.fleeWarpOnly = true; }   // v1.48.190: เปิด 'ไปเฉพาะแมพที่วาร์ปได้' ให้ทุกจอครั้งเดียว (v188 บันทึกค่าปิดไว้ในเครื่องแล้ว เปลี่ยนค่าเริ่มต้นอย่างเดียวไม่พอ) · หลังจากนี้ปิดเองได้ตามปกติ
   if (!cfg.rwmMig) { cfg.rwmMig = 1; if (+cfg.resumeWaitMin === 30) cfg.resumeWaitMin = 360; }   // v1.48.184 ค่าเริ่มต้นเดิม 30 นาที → 360 (6 ชม.) · ค่าที่ผู้ใช้ตั้งเองอย่างอื่นไม่แตะ
   for (const k of ['bossHuntLv', 'bossHuntMin', 'dodgeRange', 'fullHpPct', 'fullSpPct']) if (typeof cfg[k] !== 'number' || !isFinite(cfg[k])) cfg[k] = DEF[k];
   if (cfg.bossFleeWhen) { if (cfg.bossFleeWhen === 'spawn' && cfg.bossFleeIf === 'always') cfg.bossFleeIf = 'spawn'; delete cfg.bossFleeWhen; }   // v1.48.103 ตัวเลือก 'หนีตอนไหน' รวมเข้า 'หนีเมื่อ' แล้ว
