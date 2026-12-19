@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.186';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.187';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -2117,6 +2117,8 @@
     await closeAll(); return all;
   };
   // เดินไปแมพที่วาร์ปไม่ได้ พร้อมเช็กเลือดแล้วกดยาแดง (ปุ่ม 1) ตลอดทาง
+  // v1.48.187: ตายระหว่างเดินไปแมพ X (โหมดเลือกแมพออโต้) → พักแมพ X 30 นาที รอบหน้าเลือกแมพอื่น (เดิมแมพปลายทางไม่ถูกจำ เลือกซ้ำแล้วเดินตายวนทุกรอบ) · ไม่ใช้กับการเดินกลับค่าย
+  const travelDied = id => { try { if (!AM() || !id || id === cfg.campMap || id === 'camp') return; S.bad[id] = Date.now() - 30 * 60000; (S.badWhy = S.badWhy || {})[id] = 'เดินไปแล้วตายระหว่างทาง (พัก 30 นาที)'; log('☠ ตายระหว่างเดินไป ' + (mapNameOf(id) || id) + ' → พักแมพนี้ 30 นาที เลือกแมพอื่นแทน'); } catch (e) { } };
   const travel = async id => {
     if (cfg.walkMaps !== false) { await stageWarp(id); if (readState().dead) return 'dead'; }   // v1.48.89: เดินไกล → วาร์ปไปแมพที่เคยไปใกล้เป้าหมายก่อน (ทุกจุดที่เรียกเดินใช้ร่วมกัน)
     const T = window.NC && NC.Travel, g0 = GM();
@@ -2130,7 +2132,7 @@
         S.walkAt = Date.now();   // บอกฮุกแดชว่าบอทกำลังเดินอยู่
         if (S.abort) { try { if (T.on) T.stop('abort'); } catch (e) {} log('เดิน: หยุดตามคำสั่ง'); return false; }
         if ((S.userAct || 0) > t0 + 300) { try { if (T.on) T.stop('user'); } catch (e) {} log('เดิน: คุณกดควบคุมเกมเอง → บอทหยุดเดินให้ (ไม่แย่งควบคุม)'); return false; }
-        if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); return 'dead'; }
+        if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); travelDied(id); return 'dead'; }
         if (gameMap() === id) { try { if (T.on) T.stop('arrived'); } catch (e) {} log('ถึงแล้ว (กินยา ' + drinks + ' ครั้ง, HP ต่ำสุด ' + Math.round(minHp) + '%)'); return true; }
         const v = readVitals();
         if (v.hp && v.hp.max) { const pct = v.hp.v / v.hp.max * 100; minHp = Math.min(minHp, pct); if (pct < cfg.hpPct && Date.now() - lastDrink > 1500) { key('1', 'Digit1'); lastDrink = Date.now(); drinks++; } }
@@ -2162,7 +2164,7 @@
     let lastDrink = 0, drinks = 0, lastChk = Date.now(), lastRe = Date.now(), minHp = 100, noHp = 0;
     log('เดินไปแมพ ' + id + ' (กินยาแดงเมื่อ HP < ' + cfg.hpPct + '%)');
     while (Date.now() - t0 < maxMs) {
-      if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); return 'dead'; }
+      if (readState().dead) { log('ตายระหว่างเดิน (กินยา ' + drinks + ' ครั้ง)'); travelDied(id); return 'dead'; }
       const v = readVitals();
       if (v.hp && v.hp.max) {
         const pct = v.hp.v / v.hp.max * 100; minHp = Math.min(minHp, pct);
@@ -4223,7 +4225,7 @@
         const now = Date.now(), dM = Math.max(1, +cfg.dangerMin || 15), dN = Math.max(1, +cfg.dangerN || 3); S.deaths = S.deaths.filter(t => now - t < 60 * 60000);
         if (!S.deadFlag && S.preDead) { S.deadFlag = true; S.preDead = false; log('ตายอยู่ตอนกดเริ่ม → กลับค่าย (ไม่นับเป็นการตายรอบนี้)'); }
         else if (!S.deadFlag) { S.deadFlag = true; S.deaths.push(now); S.deathG = S.st && S.st.gAlive != null ? S.st.gAlive : null; S.runDeaths = (S.runDeaths || 0) + 1; try { huntDied(); } catch (e) { } log('ตาย! (' + S.deaths.length + ' ครั้งใน 1 ชม.)'); if (AM() && cfg.farmMap) { noteDeath(gameMap() || cfg.farmMap); if (isBad(cfg.farmMap)) S.lastMapCheck = 1; } }   // นับครั้งเดียวต่อการตาย 1 ครั้ง
-        fire(btn(document, /กลับค่าย/)); await waitFor(() => !readState().dead, 6000, 100); await sleep(500); await noteDeathLoss();
+        fire(btn(document, /กลับค่าย/)); await waitFor(() => !readState().dead, 6000, 100); if (!readState().dead) S.deadFlag = false; /* v1.48.187: ฟื้นแล้ว = ตายครั้งต่อไปต้องนับใหม่ (เดิมธงค้างเมื่อตายซ้ำระหว่างวงจรค่าย/เดิน → ไม่นับ วนตายไม่หยุด) */ await sleep(500); await noteDeathLoss();
         const recent = S.deaths.filter(t => now - t < dM * 60000).length;
         let huntOut = false; if (cfg.hunt && recent >= dN) { endHunt('ตาย ' + recent + ' ครั้งใน ' + dM + ' นาที'); S.deaths = []; huntOut = true; }   // ตายในแมพฟาร์มดรอป: ไม่บล็อกแมพ ไม่หยุดบอท แค่เลิกฟาร์มดรอปแล้วกลับแมพเดิม (ล้างตัวนับตาย ไม่ให้ไปนับรวมกับแมพเดิม)
         const stopWhy = huntOut ? '' : !AM() && recent >= dN ? 'ตาย ' + recent + ' ครั้งใน ' + dM + ' นาที (ปิดย้ายแมพเองอยู่ เลยเลี่ยงแมพไม่ได้)' : S.deaths.length >= 10 ? 'ตาย ' + S.deaths.length + ' ครั้งใน 1 ชม. แม้เปลี่ยนแมพแล้ว (กันพัง)' : '';
