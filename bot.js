@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.190';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.191';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -1733,16 +1733,19 @@
     return null; };
   const mktBuyOne = async (g, id, maxPrice, why) => {   // → { ok, price } · ลองรายการถูกสุดที่ผ่านกฎ สูงสุด 3 รายการ
     const G = GR(), p = g && g.player, W = window.NC && NC.OnlineWorld; if (!G || !p || !W || !W.send) return { ok: false, msg: 'ใช้ได้ตอนออนไลน์' };
+    if (S.mktReload && Date.now() - S.mktReload < 600000) return { ok: false, msg: 'เกมบอกให้โหลดเกมใหม่ (เงื่อนไขตลาดเปลี่ยน) → กดรีเฟรชหน้าเกมแล้วลองใหม่', reload: true };
     const ls = await mktListings('item:' + id); if (!ls) return { ok: false, msg: 'เปิดตลาดไม่ได้' }; if (!ls.length) return { ok: false, msg: 'ไม่มีคนวางขาย' };
-    let tried = 0;
+    let tried = 0; if (!(maxPrice > 0)) { const md = (PC['item:' + id] || {}).med || 0; if (md > 0) maxPrice = md * 1.25; }   // v1.48.191: ไม่มีเพดาน → ใช้ราคากลาง +25% แทน "ไม่จำกัด"
     for (const l of ls) { if (tried >= 3) break; if (maxPrice > 0 && l.price > maxPrice) return { ok: false, msg: 'ถูกสุด ' + l.price.toLocaleString() + ' เกินที่ตั้งไว้ ' + Math.round(maxPrice).toLocaleString() };
       let rule = { ok: true, maxN: 1 }; try { rule = NC.CMarket.buyRule(l) || rule; } catch (e) { } if (!rule.ok || !(rule.maxN >= 1)) { let rj = ''; try { rj = JSON.stringify(rule).slice(0, 160); } catch (e) { } log('🛒 ' + itName(id) + ' รายการราคา ' + (+l.price).toLocaleString() + ' ซื้อไม่ได้ตามกฎตลาดของเกม ' + rj); continue; }   // v1.48.173: บอกเหตุผลที่ข้ามรายการ
       const gold = +readState().gold || 0; if (gold < l.price) return { ok: false, msg: 'เงินไม่พอ (มี ' + gold.toLocaleString() + ')' };
       tried++; srvErrHook(); const tS = Date.now(), before = new Set(G.bag(p).map(c => c.u)), g0 = gold;
-      try { W.send({ action: 'cmarket', kind: 'buy', listingId: l.id, count: 1 }); } catch (e) { return { ok: false, msg: 'ส่งคำสั่งไม่ได้' }; }
+      try { W.send({ action: 'cmarket', kind: 'buy', listingId: l.id, count: 1, market: { v: 1, requestId: Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''), currency: l.currency || 'coin', expectedUnit: +l.price, expectedSales: 0, gateVersion: l.gateVersion || 1 } }); } catch (e) { return { ok: false, msg: 'ส่งคำสั่งไม่ได้' }; }   // v1.48.191: เกมใหม่ต้องแนบ market{...} (ดูจากคำสั่งซื้อจริงของเกม) ไม่งั้นตอบ "เงื่อนไขตลาดกลางเปลี่ยนแล้ว"
       const got = await waitFor(() => G.bag(p).find(c => c.id === id && !before.has(c.u)), 5000, 150);
       if (got) { const r = mktDayRec(); r.v += l.price; save(); log('🛒 ซื้อ ' + itName(id) + ' ' + l.price.toLocaleString() + ' เหรียญ (' + why + ')'); return { ok: true, price: l.price, u: got.u }; }
-      await sleep(400); const g1 = +readState().gold || 0, se = srvErrSince(tS); log('🛒 ' + itName(id) + ' ส่งคำสั่งซื้อราคา ' + (+l.price).toLocaleString() + ' แล้วแต่ของไม่เข้ากระเป๋าใน 5 วิ · เงิน ' + g0.toLocaleString() + ' → ' + g1.toLocaleString() + (se ? ' · เกมตอบ: ' + se.slice(0, 80) : '')); if (g1 < g0 - 1) return { ok: false, msg: 'เงินหักแล้วแต่ยังไม่เห็นของ (ดูกระเป๋า/จดหมาย)' }; if (/ถี่|เร็วเกิน|รอสักครู่|ช้าลง/.test(se)) return { ok: false, msg: 'เกมบอกว่าทำรายการถี่เกินไป', rate: true }; }   // v1.48.174: ตลาดจำกัดความถี่ → ไม่ไล่ลองรายการอื่นรัวๆ (จะโดนซ้ำ) ให้ผู้เรียกรอแล้วค่อยลองใหม่
+      await sleep(400); const g1 = +readState().gold || 0, se = srvErrSince(tS); log('🛒 ' + itName(id) + ' ส่งคำสั่งซื้อราคา ' + (+l.price).toLocaleString() + ' แล้วแต่ของไม่เข้ากระเป๋าใน 5 วิ · เงิน ' + g0.toLocaleString() + ' → ' + g1.toLocaleString() + (se ? ' · เกมตอบ: ' + se.slice(0, 80) : '')); if (g1 < g0 - 1) return { ok: false, msg: 'เงินหักแล้วแต่ยังไม่เห็นของ (ดูกระเป๋า/จดหมาย)' }; if (/โหลดเกมใหม่|เงื่อนไขตลาดกลางเปลี่ยน/.test(se)) { S.mktReload = Date.now(); log('🛒 ⚠ เกมบอกให้โหลดเกมใหม่ → หยุดลองซื้อ (ไม่ไล่รายการอื่น) · กดรีเฟรชหน้าเกมแล้วลองใหม่'); return { ok: false, msg: 'เกมบอกให้โหลดเกมใหม่ (เงื่อนไขตลาดเปลี่ยน)', reload: true }; }
+      if (/ถี่|เร็วเกิน|รอสักครู่|ช้าลง/.test(se)) return { ok: false, msg: 'เกมบอกว่าทำรายการถี่เกินไป', rate: true };
+      if (se && !/หมด|ขายไปแล้ว|ถูกซื้อ|ไม่พบ|ไม่มีรายการ|ถูกถอน|ยกเลิก/.test(se)) return { ok: false, msg: 'เกมตอบ: ' + se.slice(0, 60) }; }   // v1.48.191: error อื่นที่ไม่ใช่ขายหมด → ไม่ไล่รายการที่แพงกว่า   // v1.48.174: ตลาดจำกัดความถี่ → ไม่ไล่ลองรายการอื่นรัวๆ (จะโดนซ้ำ) ให้ผู้เรียกรอแล้วค่อยลองใหม่
     return { ok: false, msg: 'รายการที่ซื้อได้หมดแล้ว/โดนตัดหน้า' }; };
   // v1.48.164: ซื้อครบเซ็ต + ใส่ทีเดียว · S.setBuy = { name, n, pcs:[{id,k}], t } · ซื้อเฉพาะชิ้นที่ยังไม่มี (ที่สวม/กระเป๋า/คลัง ข้ามหมด) ผ่านคิวซื้อเดิม (S.buyQ · เพดานราคา +10%) แล้วใส่ครบทุกชิ้นของขั้นนั้น
   const ownLive = id => { const g = GM(), p = g && g.player, G = GR(); if (!p || !G || !id) return false; return Object.values(p.equip || {}).includes(id) || G.bag(p).some(c => c.id === id) || G.store(p).some(c => c.id === id); };
@@ -1767,7 +1770,7 @@
     const q = (S.buyQ || []).splice(0);
     for (const o of q) { let r = await mktBuyOne(g, o.id, o.seen > 0 ? o.seen * 1.1 : 0, 'กดสั่งเอง');
       // v1.48.169: ซื้อครบเซ็ต → ชิ้นที่พลาด (โดนตัดหน้า/ราคาขยับ) อ่านตลาดใหม่แล้วลองซ้ำอีก 2 ครั้ง (ครั้งที่ 2 ยอมแพงขึ้นได้ถึง +25% จากที่เห็นตอนกด) · ไม่มีคนขาย/เงินไม่พอ/ออฟไลน์ = ไม่ลองซ้ำ
-      if (!r.ok && setBuyOn() && (S.setBuy.pcs || []).some(x => x.id === o.id) && !/ไม่มีคนวางขาย|เงินไม่พอ|ใช้ได้ตอนออนไลน์|เปิดตลาดไม่ได้|เงินหักแล้ว/.test(r.msg || '')) {
+      if (!r.ok && setBuyOn() && (S.setBuy.pcs || []).some(x => x.id === o.id) && !/ไม่มีคนวางขาย|เงินไม่พอ|ใช้ได้ตอนออนไลน์|เปิดตลาดไม่ได้|เงินหักแล้ว|โหลดเกมใหม่|เกมตอบ:/.test(r.msg || '')) {
         for (let k = 1; k <= 2 && !r.ok; k++) { log('🛒 ' + itName(o.id) + ' ซื้อไม่ได้ (' + r.msg + ') → ลองใหม่ครั้งที่ ' + k + '/2 (อ่านราคาตลาดใหม่' + (k === 2 ? ' · ยอมแพงขึ้นได้ถึง +25%' : '') + ')'); await sleep(k === 1 ? 4000 : 8000); r = await mktBuyOne(g, o.id, o.seen > 0 ? o.seen * (k === 2 ? 1.25 : 1.1) : 0, 'ซื้อครบเซ็ต ลองใหม่'); } }
       (S.buyRes = S.buyRes || {})[o.id] = r.ok ? { t: Date.now(), ok: true, price: r.price } : { t: Date.now(), ok: false, msg: r.msg };   // v1.48.177: จดผลไว้โชว์ที่กล่องแนะนำจากตลาด
       if (r.ok) { n++; bought.push(r); } else log('🛒 ไม่ได้ซื้อ ' + itName(o.id) + ': ' + r.msg);
