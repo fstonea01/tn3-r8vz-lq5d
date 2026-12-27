@@ -7,5 +7,11 @@ chrome.runtime.onMessage.addListener((m, s, send) => {
       .catch(e => send({ err: String(e) }));
     return true;
   }
+  if (m.t === 'ncb-ip') {   // v1.48.192: ถาม IP ที่เบราว์เซอร์นี้ใช้ออกเน็ต (ใช้เฉพาะเมื่อถามจากเว็บเกมไม่ได้)
+    fetch('https://api.ipify.org?format=json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000) }).then(r => r.json())
+      .then(j => send({ ip: String(j.ip || '') }))
+      .catch(e => send({ err: String(e) }));
+    return true;
+  }
   if (m.t === 'ncb-reload') { send({ ok: 1 }); setTimeout(() => chrome.runtime.reload(), 300); }
 });
