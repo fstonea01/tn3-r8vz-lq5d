@@ -24,7 +24,7 @@
   };
   // ===== กันพังลามแบบโดมิโน: ส่วนไหนของแผงพัง → ขึ้นแค่กล่องเตือนตรงนั้น ส่วนอื่นและตัวบอทยังทำงานต่อ =====
   const ISO_ERR = {};
-  const BOT_VER = '1.48.194';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
+  const BOT_VER = '1.48.195';   // ต้องตรงกับ manifest.json (แสดงที่หัวแผง)
   const iso = (name, fn) => { try { const r = fn(); return r == null ? '' : r; } catch (e) {
     const now = Date.now(), msg = (e && e.message) || String(e);
     if (!ISO_ERR[name] || now - ISO_ERR[name].t > 60000) { ISO_ERR[name] = { t: now, msg }; try { console.warn('[NightCamp Bot] ' + name + ':', e); } catch (x) { } }
@@ -3832,11 +3832,11 @@
   // ค่าแยกตามตัวละคร (แมพฟาร์ม · แผนบิลด์ · แมพที่ตายบ่อย) · สลับตัวละครแล้วไม่เอาค่าของตัวอื่นมาใช้
   const CHAR_KEYS = ['farmMap', 'farmName', 'plan', 'danger', 'planUndo', 'hunt', 'bossBack'];
   // รหัสตั้งค่า (NCS1:) = ค่าตั้งของบอททั้งหมด ยกเว้นของเฉพาะตัวละคร/เครื่อง (แมพฟาร์ม แผนบิลด์ ประวัติตาย ตำแหน่งแผง รายชื่อแมพ · สวิตช์ในหน้าหลัก)
-  const SET_SKIP = new Set(CHAR_KEYS.concat(['pos', 'mapList', 'mapListV', 'charKey', 'chars', 'matPrice', 'autoMap', 'elRank', 'unitK', 'unitM', 'acOn', 'acList', 'acMob', 'acLoot', 'acHp', 'acSp']));   // v1.48.139: + ค่าที่ตั้งจากหน้าหลัก (ย้ายแมพอัตโนมัติ · เลือกแมพที่ธาตุชนะ · หน่วยช่องผลงาน) ไม่ไปกับรหัส
+  const SET_SKIP = new Set(CHAR_KEYS.concat(['pos', 'mapList', 'mapListV', 'charKey', 'chars', 'matPrice', 'autoMap', 'elRank', 'unitK', 'unitM']));   // v1.48.139: + ค่าที่ตั้งจากหน้าหลัก (ย้ายแมพอัตโนมัติ · เลือกแมพที่ธาตุชนะ · หน่วยช่องผลงาน) ไม่ไปกับรหัส
   const setKeys = () => Object.keys(DEF).filter(k => !SET_SKIP.has(k));
   const setEncode = () => { const o = {}; for (const k of setKeys()) o[k] = cfg[k]; return 'NCS1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o)))); };
   const setDecode = t => { const m = String(t || '').trim().match(/^NCS1:([A-Za-z0-9+/=]+)$/); if (!m) return null; try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1])))); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
-  const setApply = o => { let n = 0; for (const k of setKeys()) if (o[k] !== undefined && typeof o[k] === typeof DEF[k]) { cfg[k] = o[k]; n++; } save(); return n; };
+  const setApply = o => { let n = 0; for (const k of setKeys()) if (o[k] !== undefined && typeof o[k] === typeof DEF[k]) { cfg[k] = o[k]; n++; } save(); if (o.acOn !== undefined) acNow(); return n; };   // v1.48.195: ค่า ⚔️ ตั้งค่าออโต้ในเกม ไปกับรหัสด้วย · วางแล้วมีผลทันที
   // รหัสตัวละคร: ออนไลน์ใช้ไอดีจากเซิร์ฟเวอร์เท่านั้น (ถ้ายังโหลดไม่เสร็จ รอก่อน ไม่ใช้ชื่อแทน · เดิมใช้ชื่อแทนชั่วคราวแล้วพอไอดีมาก็นึกว่าเปลี่ยนตัว → แผน/แมพหาย)
   const charKey = () => { try { const p = GM() && GM().player; if (NC.Online && NC.Online.getState) { const self = (NC.Online.getState().lastSnapshot || {}).self; return self && self.id ? String(self.id) : ''; } return (p && p.name) || ''; } catch (e) { return ''; } };
   const syncChar = () => {
